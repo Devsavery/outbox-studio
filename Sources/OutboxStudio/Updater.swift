@@ -122,7 +122,7 @@ extension WebViewStore {
             } else {
                 self.download(zip) { local in
                     guard let local else { return }
-                    self.install(zip: local)
+                    self.install(zip: local, removeSource: true)
                 }
             }
         }
@@ -130,6 +130,10 @@ extension WebViewStore {
 
     /// Pulls the app down before installing it. Small (a couple of MB), so
     /// it runs behind a plain "downloading" sheet rather than a progress bar.
+    ///
+    /// The sheet is shown with beginSheetModal, not runModal: runModal stops
+    /// the main queue from being served, so the download's completion block
+    /// never gets to run and the sheet sits there forever.
     private func download(_ url: URL, completion: @escaping (URL?) -> Void) {
         let waiting = NSAlert()
         waiting.messageText = "Downloading the update…"
@@ -139,15 +143,17 @@ extension WebViewStore {
         spinner.isIndeterminate = true
         spinner.startAnimation(nil)
         waiting.accessoryView = spinner
-        // An alert always shows a button, so make the one it shows mean
-        // something: stop the download and carry on with this version.
+        // A sheet always shows a button, so make the one it shows mean
+        // something: stop the download and stay on this version.
         waiting.addButton(withTitle: "Cancel")
-        let window = waiting.window
+
+        let host = NSApp.keyWindow ?? NSApp.mainWindow ?? NSApp.windows.first
+        var done = false
 
         let task = URLSession.shared.downloadTask(with: url) { [weak self] temp, response, error in
             DispatchQueue.main.async {
-                NSApp.abortModal()
-                window.orderOut(nil)
+                done = true
+                if let host { host.endSheet(waiting.window) } else { waiting.window.orderOut(nil) }
                 guard let self else { completion(nil); return }
                 // Cancelled from the sheet: not a failure, so say nothing.
                 if (error as? URLError)?.code == .cancelled { completion(nil); return }
@@ -170,11 +176,18 @@ extension WebViewStore {
                 }
             }
         }
+
+        if let host {
+            waiting.beginSheetModal(for: host) { _ in
+                if !done { task.cancel() }   // they pressed Cancel
+            }
+        }
         task.resume()
-        if waiting.runModal() == .alertFirstButtonReturn { task.cancel() }
     }
 
-    private func install(zip: URL) {
+    /// `removeSource` is set for a zip we downloaded ourselves, so it
+    /// doesn't sit in the temp folder after the swap.
+    private func install(zip: URL, removeSource: Bool = false) {
         let fm = FileManager.default
         let work = fm.temporaryDirectory.appendingPathComponent("OutboxStudioUpdate-\(UUID().uuidString)", isDirectory: true)
         let dest = Bundle.main.bundlePath
@@ -182,6 +195,7 @@ extension WebViewStore {
             try fm.createDirectory(at: work, withIntermediateDirectories: true)
             let localZip = work.appendingPathComponent("update.zip")
             try fm.copyItem(at: zip, to: localZip)   // pulls it down if Drive streams it
+            if removeSource { try? fm.removeItem(at: zip) }
             let unpack = work.appendingPathComponent("new", isDirectory: true)
             try fm.createDirectory(at: unpack, withIntermediateDirectories: true)
             let unzip = Process()
