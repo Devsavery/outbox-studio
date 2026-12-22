@@ -15,6 +15,10 @@ struct UpdateInfo: Decodable {
     var build: Int
     var version: String
     var notes: String?
+    /// Where to get the app itself. Written by the release script for
+    /// downloads over the web; absent for a team folder, where the zip sits
+    /// beside the manifest.
+    var url: String?
 }
 
 extension WebViewStore {
@@ -33,22 +37,39 @@ extension WebViewStore {
             if interactive { info("Updates only work in the packaged app.") }
             return
         }
+        // The shareable build watches its GitHub releases; ours watches the
+        // team folder, where whoever publishes puts the new app.
+        if let web = Branding.updateManifestURL {
+            fetchManifest(at: web, zipFallback: web, interactive: interactive)
+            return
+        }
         guard let folder = updatesFolder else {
             if interactive { info("Choose your team folder first (Team button) — updates are shared through it.") }
             return
         }
         let manifest = folder.appendingPathComponent("latest.json")
+        fetchManifest(at: manifest, zipFallback: folder.appendingPathComponent("Email-Builder.zip"), interactive: interactive)
+    }
+
+    /// Reads a manifest (a file in the team folder, or a URL on the web) and
+    /// offers what it names if it's newer than this copy.
+    private func fetchManifest(at manifest: URL, zipFallback: URL, interactive: Bool) {
         DispatchQueue.global(qos: .utility).async { [weak self] in
             let data = try? Data(contentsOf: manifest)
             let latest = data.flatMap { try? JSONDecoder().decode(UpdateInfo.self, from: $0) }
             DispatchQueue.main.async {
                 guard let self else { return }
                 guard let latest else {
-                    if interactive { self.info("No update has been published to the team folder yet.") }
+                    if interactive {
+                        self.info(manifest.isFileURL
+                            ? "No update has been published to the team folder yet."
+                            : "Couldn't reach the update server. Check your internet connection and try again.")
+                    }
                     return
                 }
                 if latest.build > self.runningBuild {
-                    self.offerUpdate(latest, zip: folder.appendingPathComponent("Email-Builder.zip"))
+                    let zip = latest.url.flatMap(URL.init(string:)) ?? zipFallback
+                    self.offerUpdate(latest, zip: zip)
                 } else if interactive {
                     self.info("You're up to date (version \(latest.version)).")
                 }
@@ -77,7 +98,9 @@ extension WebViewStore {
             NSApp.activate(ignoringOtherApps: true)
             let alert = NSAlert()
             alert.messageText = "A new version of \(Branding.appName) is available"
-            var body = "Version \(update.version) is in the team folder."
+            var body = zip.isFileURL
+                ? "Version \(update.version) is in the team folder."
+                : "Version \(update.version) is ready to download."
             if let notes = update.notes, !notes.isEmpty { body += "\n\n\(notes)" }
             body += "\n\nYour work is autosaved. The app will restart to finish installing."
             alert.informativeText = body
@@ -94,8 +117,55 @@ extension WebViewStore {
                 restoreSheets()
                 return
             }
-            self.install(zip: zip)
+            if zip.isFileURL {
+                self.install(zip: zip)
+            } else {
+                self.download(zip) { local in
+                    guard let local else { return }
+                    self.install(zip: local)
+                }
+            }
         }
+    }
+
+    /// Pulls the app down before installing it. Small (a couple of MB), so
+    /// it runs behind a plain "downloading" sheet rather than a progress bar.
+    private func download(_ url: URL, completion: @escaping (URL?) -> Void) {
+        let waiting = NSAlert()
+        waiting.messageText = "Downloading the update…"
+        waiting.informativeText = "This usually takes a few seconds."
+        let spinner = NSProgressIndicator(frame: NSRect(x: 0, y: 0, width: 300, height: 20))
+        spinner.style = .bar
+        spinner.isIndeterminate = true
+        spinner.startAnimation(nil)
+        waiting.accessoryView = spinner
+        let window = waiting.window
+
+        URLSession.shared.downloadTask(with: url) { [weak self] temp, response, error in
+            DispatchQueue.main.async {
+                NSApp.abortModal()
+                window.orderOut(nil)
+                guard let self else { completion(nil); return }
+                let code = (response as? HTTPURLResponse)?.statusCode ?? 0
+                guard let temp, error == nil, code == 200 else {
+                    self.lastError = "Couldn't download the update: "
+                        + (error?.localizedDescription ?? "the server returned \(code).")
+                    completion(nil)
+                    return
+                }
+                // The handler's file is deleted the moment we return, so move it.
+                let kept = FileManager.default.temporaryDirectory
+                    .appendingPathComponent("OutboxStudioDownload-\(UUID().uuidString).zip")
+                do {
+                    try FileManager.default.moveItem(at: temp, to: kept)
+                    completion(kept)
+                } catch {
+                    self.lastError = "Couldn't save the update: \(error.localizedDescription)"
+                    completion(nil)
+                }
+            }
+        }.resume()
+        waiting.runModal()
     }
 
     private func install(zip: URL) {

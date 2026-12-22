@@ -55,4 +55,5 @@ if [ "${1:-}" = "--install" ]; then
     echo "✔ Installed to /Applications/$APP_NAME.app"
 fi
 
+echo "$BUILD" > "$OUT/.build"
 echo "✔ Done (build $BUILD): $APP"
