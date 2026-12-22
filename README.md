@@ -4,6 +4,8 @@ A Mac app for designing HTML emails — newsletters, announcements, anything you
 
 No account, no subscription, no server. Your emails are files on your Mac.
 
+![The Outbox Studio editor: blocks on the left, the email on the canvas, and the selected block's settings on the right](docs/screenshots/editor.jpg)
+
 ---
 
 ## Install
@@ -28,6 +30,10 @@ Templates opens with four finished layouts, rebuilt from print newsletters:
 | **Editorial Soft** | Ivory and gold, serif display type, centred feature and two call-to-action columns |
 
 Every picture in them is a placeholder. The pre-send check treats placeholders as errors, so **Check** lists each one you still have to swap for your own.
+
+![The Templates window, showing the four ready-made designs with the style guide panel open beside a preview](docs/screenshots/templates.jpg)
+
+Each design carries a style guide read from the template itself — its colours, its type sizes, its page width — so you can match it as you add your own material. Click any colour to copy it.
 
 ## First run
 
@@ -61,6 +67,12 @@ hosting (with a test-upload button), your shared folder, and how exports are wri
 - **Style guides** — every template carries the colours, type sizes and width it actually uses, read from the template itself rather than written by hand, so it can't drift. Your own templates get one when you save them.
 - **Sending platform presets** — pick who you send through (Mailchimp, Constant Contact, Klaviyo, HubSpot, Brevo, or a church/school mail system) and the content width, size limits and pre-send checks follow it.
 - **Size bar** — shows how big the email's code is against the point where Gmail starts cutting emails off (102 KB), amber as you approach it and red past it.
+
+### On a phone
+
+Most people read email on a phone, so the phone view is a real editing mode rather than a preview: you can change the words at that width and see the row stacking as it will arrive.
+
+![The same email in the phone view at 393 pixels wide, with its columns stacked](docs/screenshots/phone.jpg)
 
 Press **?** at the bottom left for every keyboard shortcut.
 

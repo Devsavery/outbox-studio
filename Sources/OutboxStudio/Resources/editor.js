@@ -7724,7 +7724,13 @@
     // ⌥⌘A takes every block in the column of the one selected. Not plain
     // ⌘A: clicking a block puts the caret in its text, where ⌘A is
     // WebKit's own select-all-the-words and should stay that way.
-    if (mod && e.altKey && e.key.toLowerCase() === "a") {
+    //
+    // Matched on e.code, not e.key. Holding Option on a Mac rewrites the
+    // character the key produces — ⌥A gives "å", not "a" — so reading
+    // e.key here meant the shortcut never fired on the very machines it was
+    // written for. e.code names the physical key and ignores the modifier,
+    // which is why the style copy/paste shortcuts below already use it.
+    if (mod && e.altKey && e.code === "KeyA") {
       var from = selection.type === "element" ? selection.element : null;
       var col = from && from.closest(".eb-column");
       if (col) {
