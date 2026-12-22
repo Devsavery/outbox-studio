@@ -56,7 +56,11 @@ extension WebViewStore {
     func saveCurrentAsTemplate(named rawName: String, completion: ((Bool) -> Void)? = nil) {
         let name = rawName.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !name.isEmpty else { completion?(false); return }
-        exportTemplateJSON { [weak self] result in
+        // The style guide is read off the canvas at the same moment as the
+        // template itself, so the two can't disagree. If it can't be worked
+        // out, the template still saves — a guide is a nicety, not the point.
+        currentStyleGuideJSON { [weak self] guideJSON in
+        self?.exportTemplateJSON { [weak self] result in
             DispatchQueue.main.async {
                 guard let self else { return }
                 switch result {
@@ -84,6 +88,11 @@ extension WebViewStore {
                             "createdBy": self.editorName,
                             "createdAt": ISO8601DateFormatter().string(from: Date())
                         ]
+                        if let guideJSON,
+                           let gData = guideJSON.data(using: .utf8),
+                           let guide = try? JSONSerialization.jsonObject(with: gData) as? [String: Any] {
+                            obj["styleGuide"] = guide
+                        }
                         let out = try JSONSerialization.data(withJSONObject: obj, options: [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes])
                         try out.write(to: url, options: .atomic)
                         self.refreshUserTemplates()
@@ -95,6 +104,14 @@ extension WebViewStore {
                 }
             }
         }
+        }
+    }
+
+    /// Asks the editor for a style guide of whatever is on the canvas.
+    private func currentStyleGuideJSON(_ done: @escaping (String?) -> Void) {
+        webView.evaluateJavaScript("window.ebCurrentStyleGuide();") { result, _ in
+            done(result as? String)
+        }
     }
 
     /// Starts a fresh, unsaved email from a template (never overwrites the
@@ -104,6 +121,29 @@ extension WebViewStore {
             lastError = "Couldn't read that template."
             return
         }
+        // Loading a template wipes the canvas. It used to do that without a
+        // word, so picking one threw away an unsaved email in silence.
+        confirmClose(verb: "replacing it", discardTitle: "Replace Without Saving") { [weak self] go in
+            guard go, let self else { return }
+            self.applyTemplate(json: json)
+        }
+    }
+
+    /// Loads one of the ready-made designs, asking first if that would throw
+    /// away unsaved work.
+    func useBuiltInTemplate(_ id: String) {
+        confirmClose(verb: "replacing it", discardTitle: "Replace Without Saving") { [weak self] go in
+            guard go, let self else { return }
+            self.newProject()
+            self.loadBuiltInTemplate(id) { result in
+                DispatchQueue.main.async {
+                    if case .failure(let e) = result { self.lastError = e.localizedDescription }
+                }
+            }
+        }
+    }
+
+    private func applyTemplate(json: String) {
         newProject()
         loadTemplate(json: json) { [weak self] result in
             DispatchQueue.main.async {
@@ -176,130 +216,5 @@ struct SaveTemplateSheet: View {
         store.saveCurrentAsTemplate(named: name) { ok in
             if ok { onClose() }
         }
-    }
-}
-
-struct TemplateLibrarySheet: View {
-    @ObservedObject var store: WebViewStore
-    let onClose: () -> Void
-
-    @State private var selection: String?
-    @State private var renaming = false
-    @State private var renameText = ""
-    @State private var confirmDelete = false
-
-    private var selected: UserTemplate? {
-        store.userTemplates.first { $0.id == selection }
-    }
-
-    var body: some View {
-        VStack(spacing: 0) {
-            HStack {
-                Label("My Templates", systemImage: "doc.on.doc").font(.headline)
-                Spacer()
-                Button("Close", action: onClose).keyboardShortcut(.cancelAction)
-            }
-            .padding(12)
-            Divider()
-
-            if store.userTemplates.isEmpty {
-                VStack(spacing: 8) {
-                    Spacer()
-                    Text("No saved templates yet.").foregroundStyle(.secondary)
-                    Text("Build an email, then choose Templates → Save Current as Template…")
-                        .font(.caption).foregroundStyle(.secondary)
-                    Spacer()
-                }
-                .frame(maxWidth: .infinity)
-            } else {
-                List(store.userTemplates, selection: $selection) { t in
-                    HStack(spacing: 10) {
-                        Image(systemName: "doc.richtext").foregroundStyle(.secondary)
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(t.name).fontWeight(.medium)
-                            Text(subtitle(for: t)).font(.caption).foregroundStyle(.secondary)
-                        }
-                        Spacer()
-                    }
-                    .padding(.vertical, 2)
-                    .tag(t.id)
-                    .contextMenu {
-                        Button("Use Template") { use(t) }
-                        Button("Rename…") { selection = t.id; startRename(t) }
-                        Button("Reveal in Finder") { NSWorkspace.shared.activateFileViewerSelecting([t.url]) }
-                        Divider()
-                        Button("Delete…", role: .destructive) { selection = t.id; confirmDelete = true }
-                    }
-                }
-                .listStyle(.inset)
-            }
-
-            Divider()
-            VStack(spacing: 8) {
-                if renaming, let t = selected {
-                    HStack {
-                        TextField("New name", text: $renameText)
-                            .textFieldStyle(.roundedBorder)
-                            .onSubmit { commitRename(t) }
-                        Button("Rename") { commitRename(t) }
-                            .disabled(renameText.trimmingCharacters(in: .whitespaces).isEmpty)
-                        Button("Cancel") { renaming = false }
-                    }
-                }
-                HStack {
-                    Button("Use Template") { if let t = selected { use(t) } }
-                        .buttonStyle(.borderedProminent)
-                        .disabled(selected == nil)
-                    Button("Rename…") { if let t = selected { startRename(t) } }
-                        .disabled(selected == nil)
-                    Button("Delete…", role: .destructive) { confirmDelete = true }
-                        .disabled(selected == nil)
-                    Button("Reveal in Finder") { if let t = selected { NSWorkspace.shared.activateFileViewerSelecting([t.url]) } }
-                        .disabled(selected == nil)
-                    Spacer()
-                }
-                HStack(spacing: 6) {
-                    Image(systemName: store.templatesAreShared ? "person.2.fill" : "desktopcomputer")
-                    Text(store.templatesFolder.path)
-                        .lineLimit(1).truncationMode(.middle)
-                    Spacer()
-                }
-                .font(.caption).foregroundStyle(.secondary)
-            }
-            .padding(12)
-        }
-        .frame(width: 560, height: 460)
-        .onAppear { store.refreshUserTemplates() }
-        .onChange(of: selection) { _ in renaming = false }
-        .confirmationDialog("Delete this template?", isPresented: $confirmDelete, titleVisibility: .visible) {
-            Button("Move to Trash", role: .destructive) {
-                if let t = selected { store.deleteTemplate(t); selection = nil }
-            }
-            Button("Cancel", role: .cancel) {}
-        } message: {
-            Text(store.templatesAreShared
-                 ? "\"\(selected?.name ?? "")\" will disappear for everyone using the team folder. You can restore it from the Trash."
-                 : "\"\(selected?.name ?? "")\" will be moved to the Trash.")
-        }
-    }
-
-    private func subtitle(for t: UserTemplate) -> String {
-        let who = t.createdBy.isEmpty ? "Unknown" : t.createdBy
-        return "Saved by \(who) · \(t.created.formatted(date: .abbreviated, time: .omitted))"
-    }
-
-    private func use(_ t: UserTemplate) {
-        store.useTemplate(t)
-        onClose()
-    }
-
-    private func startRename(_ t: UserTemplate) {
-        renameText = t.name
-        renaming = true
-    }
-
-    private func commitRename(_ t: UserTemplate) {
-        store.renameTemplate(t, to: renameText)
-        renaming = false
     }
 }

@@ -193,6 +193,7 @@ struct SetupSheet: View {
                     .keyboardShortcut(.defaultAction)
                     .buttonStyle(.borderedProminent)
             } else {
+                Button("Try It With Me") { finishThenPractice() }
                 Button("Start building") { finish() }
                     .keyboardShortcut(.defaultAction)
                     .buttonStyle(.borderedProminent)
@@ -220,6 +221,14 @@ struct SetupSheet: View {
     private func saveHosting() {
         store.setHostingSettings(cloudName: cloudName.trimmingCharacters(in: .whitespaces),
                                  uploadPreset: uploadPreset.trimmingCharacters(in: .whitespaces))
+    }
+
+    /// Closes the guide, then runs the practice tour on the real canvas. The
+    /// hop matters: the tour points at the rail and the canvas, and neither is
+    /// reachable while this sheet is still covering them.
+    private func finishThenPractice() {
+        finish()
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { store.startPracticeRun() }
     }
 
     private func finish() {

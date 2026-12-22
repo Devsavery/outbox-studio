@@ -33,7 +33,8 @@
     language: "en",
     printSize: "fit",            // print PDF: "fit" (front & back) or "actual" (as laid out in Print view)
     printLayout: "flow",         // Print view: "flow" (rows stack) or "free" (rows placed anywhere on pages)
-    printPages: 2
+    printPages: 2,
+    platform: "generic"          // which sending platform's limits to hold the email to
   };
 
   var LANGUAGES = [
@@ -1133,7 +1134,7 @@
       var mime = ied.fmt === "png" ? "image/png" : "image/jpeg";
       renderOutputCanvas().toBlob(function (blob) {
         if (!ied || !blob) return;
-        ied.sizeText = blob.size > 1048576 ? (blob.size / 1048576).toFixed(1) + " MB" : Math.max(1, Math.round(blob.size / 1024)) + " KB";
+        ied.sizeText = blob.size > 1000000 ? (blob.size / 1000000).toFixed(1) + " MB" : Math.max(1, Math.round(blob.size / 1000)) + " KB";
         syncImgedControls();
       }, mime, ied.quality);
     }, 350);
@@ -2666,7 +2667,47 @@
   }
 
   var railItems = document.querySelectorAll(".eb-rail-item");
+
+  /// Click as well as drag. Dragging is the quick way once you know it, but
+  /// it was the only way: nothing happened if you clicked, which is the first
+  /// thing most people try. A click adds the same thing at the end.
+  function railClickAdd(item) {
+    if (item.dataset.layout) {
+      var n = parseInt(item.dataset.layout, 10);
+      var rowEl = createRowNode(equalWidths(n));
+      canvas.appendChild(rowEl);
+      updateEmptyState();
+      selectRow(rowEl);
+      commitHistory();
+      rowEl.scrollIntoView({ block: "nearest", behavior: "smooth" });
+      return;
+    }
+    if (!item.dataset.elementType) return;
+    // Into the last column of the last row — the place a person who just
+    // added a row is looking at.
+    var rows = canvas.querySelectorAll(".eb-row");
+    var lastRow = rows[rows.length - 1];
+    if (!lastRow) {
+      // No row yet: make the obvious one rather than refusing.
+      var made = createRowNode(equalWidths(1));
+      canvas.appendChild(made);
+      updateEmptyState();
+      lastRow = made;
+    }
+    var zones = lastRow.querySelectorAll(".eb-column-drop");
+    var zone = zones[zones.length - 1];
+    if (!zone) return;
+    var elEl = createElementNode(item.dataset.elementType);
+    if (!elEl) return;
+    zone.appendChild(elEl);
+    refreshColumnEmptyHint(zone.closest(".eb-column"));
+    selectElement(elEl);
+    commitHistory();
+    elEl.scrollIntoView({ block: "nearest", behavior: "smooth" });
+  }
+
   railItems.forEach(function (item) {
+    item.addEventListener("click", function () { railClickAdd(item); });
     item.addEventListener("dragstart", function (e) {
       currentDraggedRow = null;
       currentDraggedElement = null;
@@ -3100,7 +3141,7 @@
 
   // Shared font picker: web-safe + Google Fonts, with a "default" option and
   // a passthrough entry for any imported family that isn't in the lists.
-  // Tested through a mail-merge tool: Gmail (web) and iPhone Mail both showed Bebas Neue
+  // Tested through a mail-merge system: Gmail (web) and iPhone Mail both showed Bebas Neue
   // from its name alone; only Gmail showed these three. Every other web font
   // fell back to Arial / Georgia.
   var FONTS_GMAIL_AND_IPHONE = ["Bebas Neue"];
@@ -4809,10 +4850,80 @@
       doc.contentWidth = v; setDocConfig(doc); renderSettingsPanel();
     })));
     d.appendChild(widthField);
-    var pushHint = document.createElement("div");
-    pushHint.className = "eb-hint";
-    pushHint.textContent = "Some mail tools (church and school systems especially) put the email in a fixed 600px frame with a 15px border — set 570 and it fits that exactly.";
-    d.appendChild(pushHint);
+    // Where this email is going to be sent from. Not a theme — it sets the
+    // width that platform actually gives you and the limits Check holds you to.
+    var platField = document.createElement("div");
+    platField.className = "eb-field";
+    var platLab = document.createElement("label");
+    platLab.className = "eb-field-label";
+    platLab.textContent = "Sending platform";
+    var platSel = document.createElement("select");
+    platSel.className = "eb-select";
+    platformList().forEach(function (p) {
+      var o = document.createElement("option");
+      o.value = p.id;
+      o.textContent = p.label;
+      platSel.appendChild(o);
+    });
+    platSel.value = doc.platform || "generic";
+    platSel.addEventListener("change", function () {
+      var p = platformById(platSel.value);
+      doc.platform = p.id;
+      if (p.contentWidth) doc.contentWidth = p.contentWidth;
+      setDocConfig(doc);
+      renderSettingsPanel();
+      updateSizeBar();
+    });
+    platField.appendChild(platLab);
+    platField.appendChild(platSel);
+    d.appendChild(platField);
+
+    var plat = platformById(doc.platform || "generic");
+    var platHint = document.createElement("div");
+    platHint.className = "eb-hint";
+    platHint.textContent = plat.note || "";
+    d.appendChild(platHint);
+    if (plat.confidence === "observed" || plat.confidence === "low") {
+      var warnHint = document.createElement("div");
+      warnHint.className = "eb-hint eb-hint-soft";
+      warnHint.textContent = plat.confidence === "observed"
+        ? "Worth testing: this one is based on what people have run into, not on published documentation."
+        : "Worth testing: this platform publishes very little about what it changes.";
+      d.appendChild(warnHint);
+    }
+
+    // Size, and the option to squeeze it.
+    var minField = document.createElement("div");
+    minField.className = "eb-field";
+    var minLab = document.createElement("label");
+    minLab.className = "eb-field-label";
+    minLab.textContent = "Exported file";
+    var minRow = document.createElement("label");
+    minRow.className = "eb-check-row";
+    var minBox = document.createElement("input");
+    minBox.type = "checkbox";
+    minBox.checked = exportMinify;
+    minBox.addEventListener("change", function () {
+      // The app owns this switch (it is also in the Export menu); tell it, and
+      // it tells us back. One setting, two places to reach it.
+      exportMinify = minBox.checked;
+      try {
+        if (window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.ebExportPrefs) {
+          window.webkit.messageHandlers.ebExportPrefs.postMessage(JSON.stringify({ minify: exportMinify }));
+        }
+      } catch (e) {}
+      updateSizeBar();
+      renderSettingsPanel();
+    });
+    minRow.appendChild(minBox);
+    minRow.appendChild(document.createTextNode(" Squeeze the code when exporting"));
+    minField.appendChild(minLab);
+    minField.appendChild(minRow);
+    var minHint = document.createElement("div");
+    minHint.className = "eb-hint";
+    minHint.textContent = "Squeezes the exported code — merges repeated styling and strips the spacing. Nothing on screen changes. This is the same switch as the one in the Export menu.";
+    minField.appendChild(minHint);
+    d.appendChild(minField);
 
     d.appendChild(fieldRow("Content area alignment", segmentedControl(
       [{ label: "Left", value: "left" }, { label: "Center", value: "center" }],
@@ -5425,6 +5536,69 @@
       ".eb-hide-desktop, .eb-hide-desktop-el { display:none; mso-hide:all; max-height:0; overflow:hidden; }\n" +
       ".eb-email-container { max-width:100% !important; }\n"
     );
+  }
+
+  // ---- Sending platforms -------------------------------------------------
+
+  function platformList() {
+    // Overrides are applied here, so everything downstream — the dropdown,
+    // the note, the pre-send check — says the same thing without each one
+    // having to remember to ask.
+    return (window.EB_PLATFORMS || []).map(function (p) {
+      var o = platformOverrides[p.id];
+      return o ? Object.assign({}, p, o) : p;
+    });
+  }
+
+  /// Names the app supplies for particular platforms, when the people using
+  /// that build know one by a different name.
+  var platformOverrides = {};
+  window.ebSetPlatformOverrides = function (json) {
+    try { platformOverrides = JSON.parse(json) || {}; } catch (e) { platformOverrides = {}; }
+    if (activeTab === "settings") renderSettingsPanel();
+  };
+
+  function platformById(id) {
+    var all = platformList();
+    for (var i = 0; i < all.length; i++) if (all[i].id === id) return all[i];
+    return all[0] || { id: "generic", label: "Generic / other", contentWidth: 600, warnBytes: 102400 };
+  }
+
+  function currentPlatform() {
+    return platformById(getDocConfig().platform || "generic");
+  }
+
+  /// Mirrors the app's own "Squeeze the code" switch (Export menu), pushed in
+  /// by Swift. Kept here only so the size bar can show what you would actually
+  /// send; the switch itself still lives in one place.
+  var exportMinify = false;
+
+  /// Bytes the email would weigh as sent. UTF-8, because that is what goes
+  /// down the wire — a byte count from string length would under-report
+  /// anything with an emoji or a curly quote in it.
+  function exportedByteSize() {
+    try {
+      var html = ebExportHTML();
+      if (exportMinify) html = minifyEmailHTML(html);
+      return new TextEncoder().encode(html).length;
+    } catch (e) {
+      return 0;
+    }
+  }
+
+  /// Decimal KB (1000 bytes), not KiB.
+  ///
+  /// This matters more than it looks. Gmail's limit is quoted everywhere —
+  /// by us, by Gmail, by every sending platform — as "102 KB", meaning
+  /// 102,400 bytes. Dividing by 1024 showed that exact figure as "100 KB",
+  /// so the bar read 100 while the note beside it said the ceiling was 102,
+  /// and an email already at the limit looked like it had 2 KB to spare.
+  /// macOS reports file sizes the same decimal way, so this also matches
+  /// what Finder says about the exported file.
+  function formatBytes(n) {
+    if (n < 1000) return n + " B";
+    if (n < 1000 * 1000) return (n / 1000).toFixed(n < 10000 ? 1 : 0) + " KB";
+    return (n / (1000 * 1000)).toFixed(1) + " MB";
   }
 
   function ebExportHTML(opts) {
@@ -6929,6 +7103,8 @@
     historyCurrent = s;
     historyFuture = [];
     notifyNativeChanged();
+    if (typeof scheduleSizeUpdate === "function") scheduleSizeUpdate();
+    if (typeof practiceCheck === "function") practiceCheck();
     if (window.ebUpdatePageMarkers) setTimeout(window.ebUpdatePageMarkers, 0);
   }
 
@@ -8063,6 +8239,43 @@
   function runEmailCheck() {
     var issues = [];
     checkTargets = [];
+    (function platformChecks() {
+      var plat = currentPlatform();
+      var html = ebExportHTML();
+      if (exportMinify) html = minifyEmailHTML(html);
+      var bytes = new TextEncoder().encode(html).length;
+
+      if (plat.hardBytes && bytes >= plat.hardBytes) {
+        checkTargets.push(null);
+        issues.push({ index: checkTargets.length - 1, level: "error",
+          message: plat.label + " will not send an email this big (" + formatBytes(bytes)
+            + ", limit " + formatBytes(plat.hardBytes) + "). Turn on \u201cSqueeze the code\u201d in Settings, or use fewer, smaller pieces." });
+      } else if (bytes >= (plat.warnBytes || 102400)) {
+        checkTargets.push(null);
+        issues.push({ index: checkTargets.length - 1, level: "warning",
+          message: "The code is " + formatBytes(bytes) + ". Over " + formatBytes(plat.warnBytes || 102400)
+            + ", Gmail hides the end behind \u201cView entire message\u201d and stops counting opens. \u201cSqueeze the code\u201d in Settings helps." });
+      }
+
+      // Constant Contact is the only one of these with character sequences
+      // that block a send outright, but they block it silently.
+      (plat.forbidden || []).forEach(function (seq) {
+        if (html.indexOf(seq) >= 0) {
+          checkTargets.push(null);
+          issues.push({ index: checkTargets.length - 1, level: "error",
+            message: plat.label + " refuses any email containing \u201c" + seq
+              + "\u201d. It appears in your email \u2014 change that text before sending." });
+        }
+      });
+
+      var doc = getDocConfig();
+      if (plat.contentWidth && doc.contentWidth !== plat.contentWidth) {
+        checkTargets.push(null);
+        issues.push({ index: checkTargets.length - 1, level: "warning",
+          message: "This email is " + doc.contentWidth + "px wide, but " + plat.label
+            + " gives you " + plat.contentWidth + "px. Change it in Settings, or pick a different platform there." });
+      }
+    })();
     function add(level, el, message) {
       checkTargets.push(el);
       issues.push({ index: checkTargets.length - 1, level: level, message: message });
@@ -8251,6 +8464,14 @@
   }
 
   window.ebExportHTML = ebExportHTML;
+  window.ebMinifyHTML = minifyEmailHTML;
+  window.ebExportedSize = exportedByteSize;
+  /// Swift calls this when the Export menu's switch changes, and once at load.
+  window.ebSetExportMinify = function (on) {
+    exportMinify = !!on;
+    updateSizeBar();
+    if (activeTab === "settings") renderSettingsPanel();
+  };
   window.ebExportTemplateJSON = ebExportTemplateJSON;
 
   // Opening a saved project: not a user edit, so don't flag it as unsaved.
@@ -8289,6 +8510,383 @@
     if (!t) return false;
     loadRowsData(t.rows, Object.assign({}, DOC_DEFAULTS, t.document || {}));
     return true;
+  };
+
+  /// The built-in's contents, in the same shape a saved template file uses,
+  /// so it can be previewed or read for a style guide without disturbing the
+  /// email on screen.
+  window.ebBuiltInTemplateJSON = function (id) {
+    var t = BUILT_IN_TEMPLATES[id] || (window.EB_TEMPLATES || {})[id];
+    if (!t) return null;
+    return JSON.stringify({
+      version: 2,
+      document: Object.assign({}, DOC_DEFAULTS, t.document || {}),
+      rows: t.rows,
+      styleGuide: t.styleGuide || null
+    });
+  };
+
+  // ---- Practice run ------------------------------------------------------
+  // Three things, done for real on the canvas: add a row, put a text block in
+  // it, type in the block. It watches for each one actually happening rather
+  // than asking people to click Next, because the point is the doing.
+  //
+  // It highlights by cutting a hole in a full-page shade (a huge spread
+  // box-shadow), which follows the element wherever it is and survives the
+  // canvas being zoomed — no cloning, no changing the element itself.
+
+  var practice = null;
+
+  var PRACTICE_STEPS = [
+    {
+      title: "Add a row",
+      body: "Rows hold everything. Drag <b>1 Column</b> from the left onto the canvas \u2014 or just click it.",
+      target: ".eb-rail-item[data-layout='1']",
+      done: function () { return canvas.querySelectorAll(".eb-row").length > practice.startRows; }
+    },
+    {
+      title: "Put something in it",
+      body: "Now put a <b>Text</b> block in it \u2014 drag it into the row you just made, or click it.",
+      target: ".eb-rail-item[data-element-type='text']",
+      done: function () { return canvas.querySelectorAll('.eb-element[data-element-type="text"]').length > practice.startText; }
+    },
+    {
+      title: "Write in it",
+      body: "Click the text and type. Everything on the canvas is edited where it sits \u2014 there is no separate box to fill in.",
+      target: function () {
+        var all = canvas.querySelectorAll('.eb-element[data-element-type="text"]');
+        return all[all.length - 1] || null;
+      },
+      done: function () {
+        var all = canvas.querySelectorAll('.eb-element[data-element-type="text"]');
+        var last = all[all.length - 1];
+        if (!last) return false;
+        var now = (last.textContent || "").trim();
+        if (practice.textAtStart === null) { practice.textAtStart = now; return false; }
+        return now !== practice.textAtStart;
+      }
+    }
+  ];
+
+  function practiceEl(cls, html) {
+    var el = document.createElement("div");
+    el.className = cls;
+    if (html != null) el.innerHTML = html;
+    return el;
+  }
+
+  function practiceResolveTarget(step) {
+    var t = typeof step.target === "function" ? step.target() : document.querySelector(step.target);
+    return t && t.getBoundingClientRect ? t : null;
+  }
+
+  function practicePosition() {
+    if (!practice) return;
+    var step = PRACTICE_STEPS[practice.index];
+    var el = practiceResolveTarget(step);
+    if (!el) { practice.hole.style.display = "none"; return; }
+    var r = el.getBoundingClientRect();
+    var pad = 6;
+    practice.hole.style.display = "block";
+    practice.hole.style.left = (r.left - pad) + "px";
+    practice.hole.style.top = (r.top - pad) + "px";
+    practice.hole.style.width = (r.width + pad * 2) + "px";
+    practice.hole.style.height = (r.height + pad * 2) + "px";
+
+    // The card goes beside the hole when there is room, otherwise under it.
+    var card = practice.card;
+    var cw = card.offsetWidth || 300, ch = card.offsetHeight || 120;
+    var left = r.right + 16, top = r.top;
+    if (left + cw > window.innerWidth - 12) {
+      left = Math.max(12, Math.min(r.left, window.innerWidth - cw - 12));
+      top = r.bottom + 14;
+    }
+    if (top + ch > window.innerHeight - 12) top = Math.max(12, window.innerHeight - ch - 12);
+    card.style.left = left + "px";
+    card.style.top = top + "px";
+  }
+
+  function practiceRender() {
+    var step = PRACTICE_STEPS[practice.index];
+    practice.card.innerHTML =
+      '<div class="eb-practice-step">Step ' + (practice.index + 1) + " of " + PRACTICE_STEPS.length + "</div>" +
+      '<div class="eb-practice-title">' + step.title + "</div>" +
+      '<div class="eb-practice-body">' + step.body + "</div>" +
+      '<div class="eb-practice-actions">' +
+        '<button type="button" class="eb-practice-skip">Skip the tour</button>' +
+        '<button type="button" class="eb-practice-next">Skip this step</button>' +
+      "</div>";
+    practice.card.querySelector(".eb-practice-skip").onclick = function () { practiceEnd(false); };
+    practice.card.querySelector(".eb-practice-next").onclick = function () { practiceAdvance(); };
+    practicePosition();
+  }
+
+  function practiceAdvance() {
+    practice.index++;
+    if (practice.index >= PRACTICE_STEPS.length) { practiceEnd(true); return; }
+    practice.textAtStart = null;
+    practiceRender();
+  }
+
+  /// Checks whether the current step has happened yet. Called on every canvas
+  /// change and on a slow timer, because typing inside a block does not go
+  /// through the history commit on every keystroke.
+  function practiceCheck() {
+    if (!practice) return;
+    var step = PRACTICE_STEPS[practice.index];
+    try {
+      if (step.done()) { practiceAdvance(); return; }
+    } catch (e) { /* a step that can't check itself just waits */ }
+    practicePosition();
+  }
+
+  function practiceEnd(finished) {
+    if (!practice) return;
+    clearInterval(practice.timer);
+    window.removeEventListener("resize", practicePosition, true);
+    window.removeEventListener("scroll", practicePosition, true);
+    practice.shade.remove();
+    practice.card.remove();
+    var done = finished;
+    practice = null;
+    if (done) practiceCongrats();
+  }
+
+  function practiceCongrats() {
+    var card = practiceEl("eb-practice-card eb-practice-done",
+      '<div class="eb-practice-title">That\u2019s the whole idea</div>' +
+      '<div class="eb-practice-body">Rows, blocks inside them, edited in place. Everything else \u2014 pictures, buttons, colours \u2014 works the same way. The panel on the right changes whatever you have selected.</div>' +
+      '<div class="eb-practice-actions"><button type="button" class="eb-practice-next">Got it</button></div>');
+    document.body.appendChild(card);
+    card.style.left = Math.max(12, (window.innerWidth - 340) / 2) + "px";
+    card.style.top = "80px";
+    card.querySelector(".eb-practice-next").onclick = function () { card.remove(); };
+  }
+
+  window.ebStartPracticeRun = function () {
+    if (practice) return true;
+    var shade = practiceEl("eb-practice-shade");
+    var hole = practiceEl("eb-practice-hole");
+    shade.appendChild(hole);
+    var card = practiceEl("eb-practice-card");
+    document.body.appendChild(shade);
+    document.body.appendChild(card);
+
+    practice = {
+      index: 0,
+      shade: shade,
+      hole: hole,
+      card: card,
+      startRows: canvas.querySelectorAll(".eb-row").length,
+      startText: canvas.querySelectorAll('.eb-element[data-element-type="text"]').length,
+      textAtStart: null,
+      // Typing doesn't commit history on every keystroke, so a slow poll
+      // catches what the change hook misses.
+      timer: setInterval(practiceCheck, 500)
+    };
+    window.addEventListener("resize", practicePosition, true);
+    window.addEventListener("scroll", practicePosition, true);
+    practiceRender();
+    return true;
+  };
+
+  window.ebPracticeRunning = function () { return !!practice; };
+
+  // ---- Style guides ------------------------------------------------------
+  // A template's palette and type scale, worked out by reading the template
+  // rather than being written by hand. Every styled block carries a
+  // <span class="eb-style" style="..."> wrapper, so the numbers are already
+  // there to be counted; nothing here guesses at a colour.
+
+  function sgParseStyle(html) {
+    var out = [];
+    if (!html) return out;
+    var doc = new DOMParser().parseFromString("<div>" + html + "</div>", "text/html");
+    var spans = doc.querySelectorAll("span.eb-style");
+    for (var i = 0; i < spans.length; i++) {
+      var st = spans[i].style;
+      out.push({
+        color: st.color || "",
+        align: st.textAlign || "",
+        size: parseFloat(st.fontSize) || null,
+        weight: st.fontWeight || "",
+        spacing: st.letterSpacing || "",
+        lineHeight: st.lineHeight || "",
+        family: st.fontFamily || "",
+        text: (spans[i].textContent || "").trim()
+      });
+    }
+    return out;
+  }
+
+  /// Colours arrive two ways — raw strings from the row and column settings
+  /// ("#044c34") and computed CSS from the parsed spans ("rgb(4, 76, 52)").
+  /// Without this they count as two different colours and the palette fills
+  /// up with duplicates of itself.
+  function sgHex(c) {
+    if (!c) return "";
+    c = String(c).trim().toLowerCase();
+    var m = /^rgba?\(\s*(\d+)\s*[,\s]\s*(\d+)\s*[,\s]\s*(\d+)/.exec(c);
+    if (m) {
+      var h = "#";
+      for (var i = 1; i <= 3; i++) {
+        var v = Math.max(0, Math.min(255, parseInt(m[i], 10))).toString(16);
+        h += v.length < 2 ? "0" + v : v;
+      }
+      return h;
+    }
+    if (/^#[0-9a-f]{3}$/.test(c)) return "#" + c[1] + c[1] + c[2] + c[2] + c[3] + c[3];
+    return c;
+  }
+
+  function sgTally(map, key, by) {
+    var k = sgHex(key);
+    if (!k) return;
+    map[k] = (map[k] || 0) + (by || 1);
+  }
+
+  /// Names a heading by how big it is relative to the others, with one
+  /// deliberate exception: a *small* heading that is letter-spaced or set in
+  /// capitals is an eyebrow, not a sub-heading. That is a judgement call and
+  /// is labelled as approximate wherever it is shown.
+  function sgRoleFor(kind, size, spacing, text, ranks) {
+    if (kind === "text") return size && size <= 12 ? "caption" : "body";
+    var caps = text && text.length > 2 && text === text.toUpperCase() && /[A-Z]/.test(text);
+    if (size && size <= 14 && (caps || (spacing && spacing !== "normal"))) return "eyebrow";
+    var i = ranks.indexOf(size);
+    if (i === 0) return "display";
+    // Numbered past the first, so a design with six heading sizes doesn't
+    // report six things all called "subheading".
+    return i > 0 ? "heading " + i : "heading";
+  }
+
+  function deriveStyleGuide(docCfg, rows) {
+    var colors = {}, types = [], buttons = {}, dividers = {}, imgs = { count: 0, placeholders: 0 };
+
+    function walkElements(cols) {
+      (cols || []).forEach(function (col) {
+        var cc = col.config || {};
+        sgTally(colors, cc.bgColor);
+        sgTally(colors, cc.contentBgColor);
+        sgTally(colors, cc.borderColor);
+        (col.elements || []).forEach(function (el) {
+          var t = el.type;
+          if (t === "header" || t === "text") {
+            // The content lives in `text` for both header and text blocks.
+            sgParseStyle(el.text || "").forEach(function (sp) {
+              sgTally(colors, sp.color);
+              types.push({ kind: t, sp: sp });
+            });
+          } else if (t === "cta") {
+            sgTally(colors, el.bgColor);
+            sgTally(colors, el.textColor);
+            var key = [el.bgColor || "", el.textColor || "", el.radius == null ? "" : el.radius].join("|");
+            buttons[key] = (buttons[key] || 0) + 1;
+          } else if (t === "divider") {
+            sgTally(colors, el.color);
+            sgTally(dividers, el.color);
+          } else if (t === "image") {
+            imgs.count++;
+            if (/placehold\.co/i.test(el.src || "")) imgs.placeholders++;
+          }
+        });
+      });
+    }
+
+    (rows || []).forEach(function (r) {
+      var rc = r.config || {};
+      sgTally(colors, rc.bgColor);
+      sgTally(colors, rc.contentBgColor);
+      sgTally(colors, rc.borderColor);
+      walkElements(r.columns);
+    });
+
+    sgTally(colors, (docCfg || {}).bodyBgColor);
+    sgTally(colors, (docCfg || {}).contentBgColor);
+    sgTally(colors, (docCfg || {}).linkColor);
+
+    // Headings ranked big to small, so roles can be named by size.
+    var headSizes = [];
+    types.forEach(function (t) {
+      if (t.kind === "header" && t.sp.size && headSizes.indexOf(t.sp.size) < 0) headSizes.push(t.sp.size);
+    });
+    headSizes.sort(function (a, b) { return b - a; });
+
+    var roleMap = {};
+    types.forEach(function (t) {
+      var sp = t.sp;
+      var role = sgRoleFor(t.kind, sp.size, sp.spacing, sp.text, headSizes);
+      var key = [role, sp.size, sp.weight, sp.family].join("|");
+      if (!roleMap[key]) {
+        roleMap[key] = {
+          role: role, fontSize: sp.size, fontWeight: sp.weight || "400",
+          fontFamily: sp.family || "", lineHeight: sp.lineHeight || "",
+          letterSpacing: sp.spacing || "", color: sp.color || "", align: sp.align || "", uses: 0
+        };
+      }
+      roleMap[key].uses++;
+    });
+
+    function topOf(map) {
+      var best = null, n = -1;
+      Object.keys(map).forEach(function (k) { if (map[k] > n) { n = map[k]; best = k; } });
+      return best;
+    }
+    var btnKey = topOf(buttons);
+    var btn = null;
+    if (btnKey) {
+      var parts = btnKey.split("|");
+      btn = { bgColor: sgHex(parts[0]), textColor: sgHex(parts[1]), radius: parts[2] === "" ? null : +parts[2], uses: buttons[btnKey] };
+    }
+
+    var palette = Object.keys(colors)
+      .filter(function (c) { return c && c !== "transparent"; })
+      .map(function (c) { return { hex: c, uses: colors[c] }; })
+      .sort(function (a, b) { return b.uses - a.uses; })
+      .slice(0, 10);
+
+    var typeRoles = Object.keys(roleMap).map(function (k) { return roleMap[k]; })
+      .sort(function (a, b) { return (b.fontSize || 0) - (a.fontSize || 0); });
+
+    return {
+      version: 1,
+      derivedAt: new Date().toISOString(),
+      derivedFrom: "template",
+      palette: palette,
+      type: typeRoles,
+      layout: {
+        contentWidth: (docCfg || {}).contentWidth || null,
+        contentAlign: (docCfg || {}).contentAlign || null,
+        bodyBgColor: sgHex((docCfg || {}).bodyBgColor) || null,
+        contentBgColor: sgHex((docCfg || {}).contentBgColor) || null
+      },
+      links: { color: sgHex((docCfg || {}).linkColor) || null },
+      button: btn,
+      divider: { color: sgHex(topOf(dividers)) },
+      images: { count: imgs.count, placeholders: imgs.placeholders },
+      notes: ""
+    };
+  }
+
+  /// Derive from any template payload (a saved file, or a built-in).
+  window.ebStyleGuide = function (jsonString) {
+    try {
+      var data = JSON.parse(jsonString);
+      if (data && data.styleGuide) return JSON.stringify(data.styleGuide);
+      return JSON.stringify(deriveStyleGuide(data.document || {}, data.rows || []));
+    } catch (e) {
+      return null;
+    }
+  };
+
+  /// Derive from what is on the canvas right now (used when saving a template).
+  window.ebCurrentStyleGuide = function () {
+    try {
+      var data = JSON.parse(ebExportTemplateJSON());
+      return JSON.stringify(deriveStyleGuide(data.document || {}, data.rows || []));
+    } catch (e) {
+      return null;
+    }
   };
 
   window.ebClearCanvas = function () {
@@ -9939,6 +10537,73 @@
     b.addEventListener("click", openShortcuts);
     zc.appendChild(b);
   })();
+
+  // ---- The size bar ------------------------------------------------------
+  // Sits next to the zoom control, visible the whole time you are working.
+  // Gmail cuts an email off at about 102KB of code and hides the rest behind
+  // "View entire message", which also stops open tracking — so the bar fills
+  // up against that line rather than against nothing.
+  var sizeBarEl = null, sizeFillEl = null, sizeTextEl = null, sizeWork = null;
+
+  function sizeCeiling() {
+    var p = currentPlatform();
+    // A platform's hard limit only becomes the ceiling when it is the tighter
+    // of the two; Constant Contact's 400KB is a send-blocker, but Gmail starts
+    // clipping long before that.
+    var warn = p.warnBytes || 102400;
+    return p.hardBytes && p.hardBytes < warn ? p.hardBytes : warn;
+  }
+
+  function buildSizeBar() {
+    var zc = document.querySelector(".eb-zoom");
+    if (!zc || sizeBarEl) return;
+    sizeBarEl = document.createElement("button");
+    sizeBarEl.type = "button";
+    sizeBarEl.className = "eb-size";
+    var track = document.createElement("span");
+    track.className = "eb-size-track";
+    sizeFillEl = document.createElement("span");
+    sizeFillEl.className = "eb-size-fill";
+    track.appendChild(sizeFillEl);
+    sizeTextEl = document.createElement("span");
+    sizeTextEl.className = "eb-size-text";
+    sizeTextEl.textContent = "—";
+    sizeBarEl.appendChild(sizeTextEl);
+    sizeBarEl.appendChild(track);
+    // Clicking it goes where you can do something about it.
+    sizeBarEl.addEventListener("click", function () { setActiveTab("settings"); });
+    // Its own row under the zoom control: the left rail is too narrow to hold
+    // both on one line, and the bar gets clipped if it shares.
+    zc.parentNode.insertBefore(sizeBarEl, zc.nextSibling);
+    updateSizeBar();
+  }
+
+  function updateSizeBar() {
+    if (!sizeBarEl) return;
+    var bytes = exportedByteSize();
+    var ceil = sizeCeiling();
+    var pct = Math.max(0, Math.min(1, bytes / ceil));
+    var plat = currentPlatform();
+    sizeFillEl.style.width = (pct * 100).toFixed(1) + "%";
+    sizeBarEl.classList.toggle("eb-size-over", bytes >= ceil);
+    sizeBarEl.classList.toggle("eb-size-near", bytes < ceil && pct >= 0.8);
+    sizeTextEl.textContent = formatBytes(bytes);
+    var limitWord = (plat.hardBytes && plat.hardBytes <= ceil)
+      ? plat.label + " refuses to send over " + formatBytes(plat.hardBytes)
+      : "Gmail starts cutting emails off around " + formatBytes(ceil);
+    sizeBarEl.title = formatBytes(bytes) + " of code"
+      + (exportMinify ? " (squeezed)" : "")
+      + " — " + limitWord + ". Click to open Settings.";
+  }
+
+  /// Recomputing means exporting the whole email, so it waits for a pause
+  /// rather than running on every keystroke.
+  function scheduleSizeUpdate() {
+    if (sizeWork) clearTimeout(sizeWork);
+    sizeWork = setTimeout(function () { sizeWork = null; updateSizeBar(); }, 600);
+  }
+
+  buildSizeBar();
 
   // ---- Brand kit: the team's colours and fonts -------------------------------
   // Kept in "Brand Kit.json" in the shared team folder (the app reads and

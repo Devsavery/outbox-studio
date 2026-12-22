@@ -37,7 +37,12 @@ A setup guide opens by itself and takes about two minutes:
 - **Where your emails are kept** — just this Mac, or a folder you share with other people (Google Drive, iCloud Drive, Dropbox, OneDrive). Everyone pointing at the same folder sees the same emails, with a warning when someone else has one open.
 - **Image hosting** — pictures in an email have to live on the web, or they show as broken boxes for everyone you send to. The guide walks you through connecting a free [Cloudinary](https://cloudinary.com) account of your own, and tests it. Skippable; everything else works without it.
 
-The guide is always in **Help ▸ Setup Guide…**
+The guide is always in **Help ▸ Setup Guide…**, and **Help ▸ Practice Run** walks you
+through building a row, dropping a text block into it and typing in it — pointing at the
+real controls while you do it yourself.
+
+Everything the guide asks is editable later in **Settings** (⌘,): your name, your image
+hosting (with a test-upload button), your shared folder, and how exports are written.
 
 ## What it does
 
@@ -50,6 +55,10 @@ The guide is always in **Help ▸ Setup Guide…**
 - **Media library** — upload once to your own Cloudinary account, reuse anywhere, organised in folders.
 - **Pre-send check** — flags placeholder images, missing alt text, empty or broken links, leftover starter text and dates that have already passed.
 - **Saved rows and templates** — keep a section or a whole email to start from next time, shared through your folder if you use one.
+- **Templates window** (⇧⌘T) — the ready-made designs on one tab and your own on the other, each with a preview you can read before you commit to it, plus search.
+- **Style guides** — every template carries the colours, type sizes and width it actually uses, read from the template itself rather than written by hand, so it can't drift. Your own templates get one when you save them.
+- **Sending platform presets** — pick who you send through (Mailchimp, Constant Contact, Klaviyo, HubSpot, Brevo, or a church/school mail system) and the content width, size limits and pre-send checks follow it.
+- **Size bar** — shows how big the email's code is against the point where Gmail starts cutting emails off (102 KB), amber as you approach it and red past it.
 
 Press **?** at the bottom left for every keyboard shortcut.
 

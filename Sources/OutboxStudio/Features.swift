@@ -320,6 +320,14 @@ enum WhatsNew {
 
     /// Shown once after each update of the shareable build.
     static let genericItems: [(icon: String, title: String, detail: String)] = [
+        ("hand.point.up.left", "A practice run, and click-to-add",
+         "Help → Practice Run walks you through the three things the app is built on — add a row, put a text block in it, type in it — pointing at the real controls while you do them for yourself. The first-run guide offers it too. And the blocks on the left can now just be clicked as well as dragged; a click adds the block at the end."),
+        ("gearshape", "A Settings window",
+         "⌘, opens Settings: your name, your Cloudinary account for pictures (with a Test Upload button that proves the preset really is unsigned), your team folder, and whether exports are squeezed. All of it used to live only in the first-run guide, so skipping that guide left no way back to any of it."),
+        ("rectangle.grid.2x2", "A Templates window, with style guides",
+         "File → Browse Templates… (⇧⌘T) opens a window with the ready-made designs on one tab and your own saved ones on the other, each with a preview you can read before you commit to it. Beside the preview is a style guide — the colours, the type sizes and the width that template actually uses, read from the template itself. Your own templates get one too, worked out when you save them."),
+        ("gauge.with.needle", "Size bar, and where you send from",
+         "A bar by the zoom buttons shows how big the email's code is, filling up against the point where Gmail starts cutting emails off (about 102KB) and hiding the rest. Settings now also asks which platform you send through — Mailchimp, Constant Contact, Klaviyo, HubSpot and others — and sets the width that platform gives you, then holds Check to its limits. “Squeeze the code” makes the file smaller without changing how it looks."),
         ("rectangle.grid.2x2", "Four starter designs",
          "Templates now opens with Corporate Bold, Charity Press, Modern Agency and Editorial Soft — four finished layouts rebuilt from print newsletters. Every picture in them is a placeholder, so Check before sending lists each one you still have to swap for your own."),
         ("arrow.up.and.down.text.horizontal", "Text spacing",

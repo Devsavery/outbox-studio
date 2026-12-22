@@ -48,6 +48,37 @@ final class PreviewRenderer: NSObject, WKNavigationDelegate {
         }
         if ready { work() } else { queue.append(work) }
     }
+
+    /// Runs some JS in the hidden editor and hands back a string result.
+    func evaluate(_ js: String, completion: @escaping (String?) -> Void) {
+        let work: () -> Void = { [weak self] in
+            guard let self else { completion(nil); return }
+            self.webView.evaluateJavaScript(js) { result, _ in completion(result as? String) }
+        }
+        if ready { work() } else { queue.append(work) }
+    }
+
+    /// A built-in template's contents, so it can be previewed and read for a
+    /// style guide without touching the email on screen.
+    func builtInJSON(id: String, completion: @escaping (String?) -> Void) {
+        let literal = jsStringLiteral(id)
+        evaluate("window.ebBuiltInTemplateJSON(\(literal));", completion: completion)
+    }
+
+    /// The template's palette and type scale, worked out by the editor.
+    func styleGuide(json: String, completion: @escaping (String?) -> Void) {
+        let literal = jsStringLiteral(json)
+        evaluate("window.ebStyleGuide(\(literal));", completion: completion)
+    }
+
+    /// Quotes a Swift string for dropping into JS source. Going through
+    /// JSONSerialization means quotes, newlines and backslashes inside a
+    /// template can't break out of the literal.
+    private func jsStringLiteral(_ s: String) -> String {
+        guard let data = try? JSONSerialization.data(withJSONObject: [s]),
+              let arr = String(data: data, encoding: .utf8) else { return "\"\"" }
+        return String(arr.dropFirst().dropLast())
+    }
 }
 
 /// A web view that just shows HTML (links don't navigate away).

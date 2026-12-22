@@ -1,6 +1,11 @@
 import SwiftUI
 import AppKit
 
+extension Notification.Name {
+    /// Posted when the app is quitting, to close every open sheet first.
+    static let ebDismissSheets = Notification.Name("ebDismissSheets")
+}
+
 /// What a new editor window should do when it opens.
 struct WindowRequest: Codable, Hashable {
     var id = UUID()
@@ -15,6 +20,31 @@ enum WindowOpener {
     static func newWindow() { open?(WindowRequest()) }
 
     static func newWindow(opening url: URL) { open?(WindowRequest(projectPath: url.path)) }
+
+    /// Closes the frontmost editor window, asking first if it holds work that
+    /// hasn't been saved. Panels and sheets are skipped: ⌘W while a sheet is
+    /// up should dismiss that sheet, which AppKit already does, not close the
+    /// window underneath it.
+    static func closeFrontWindow() {
+        let candidates = [NSApp.keyWindow, NSApp.mainWindow] + NSApp.windows
+        guard let window = candidates.compactMap({ $0 }).first(where: {
+            $0.isVisible && $0.sheetParent == nil && !($0 is NSPanel)
+        }) else { return }
+
+        if let sheet = window.sheets.last {
+            window.endSheet(sheet)
+            return
+        }
+
+        guard let store = WebViewStore.openStores.first(where: { $0.webView.window === window }) else {
+            window.close()
+            return
+        }
+        store.confirmClose { go in
+            // windowWillClose does the teardown (locks, drafts, autosave).
+            if go { window.close() }
+        }
+    }
 
     static func newWindowOpenDialog() {
         let panel = NSOpenPanel()

@@ -2144,3 +2144,99 @@ body.eb-print-move .eb-canvas.eb-print .eb-element:hover { outline: none; }
 .eb-brand-remove:hover { color: #dc2626; }
 body.eb-panning .eb-canvas-wrap, body.eb-panning .eb-canvas-wrap * { cursor: grab !important; }
 body.eb-panning-active .eb-canvas-wrap, body.eb-panning-active .eb-canvas-wrap * { cursor: grabbing !important; -webkit-user-select: none; user-select: none; }
+
+/* ---- Size bar -----------------------------------------------------------
+   Lives beside the zoom control so it is in view the whole time. It fills
+   against the point where Gmail starts cutting emails off, not against an
+   arbitrary maximum, so a full bar means a real consequence. */
+.eb-size {
+  display: inline-flex; align-items: center; gap: 8px;
+  margin-top: 6px; padding: 5px 10px;
+  background: var(--eb-panel, #fff);
+  border: 1px solid var(--eb-border, #e5e7eb);
+  border-radius: 999px;
+  font-size: 12px; font-weight: 600; color: var(--eb-muted, #6b7280);
+  cursor: pointer;
+}
+.eb-size:hover { border-color: var(--eb-accent, #7c3aed); color: var(--eb-accent, #7c3aed); }
+.eb-size-text { min-width: 46px; text-align: right; font-variant-numeric: tabular-nums; }
+.eb-size-track {
+  width: 52px; height: 5px; border-radius: 999px;
+  background: var(--eb-border, #e5e7eb); overflow: hidden;
+}
+.eb-size-fill {
+  display: block; height: 100%; width: 0;
+  border-radius: 999px; background: var(--eb-accent, #7c3aed);
+  transition: width .25s ease, background-color .25s ease;
+}
+.eb-size-near .eb-size-fill { background: #d97706; }
+.eb-size-near .eb-size-text { color: #b45309; }
+.eb-size-over .eb-size-fill { background: #dc2626; }
+.eb-size-over .eb-size-text { color: #dc2626; }
+
+
+.eb-check-row { display: flex; align-items: center; gap: 7px; font-size: 13px; cursor: pointer; }
+.eb-hint-soft { opacity: .85; font-style: italic; }
+
+/* ---- Practice run -------------------------------------------------------
+   The highlight is a hole in a full-page shade: an element with a very large
+   spread box-shadow darkens everything except its own box. That way nothing
+   is cloned or moved, so the thing being pointed at is the real control. */
+.eb-practice-shade {
+  position: fixed;
+  inset: 0;
+  z-index: 9000;
+  pointer-events: none;
+}
+.eb-practice-hole {
+  position: fixed;
+  border-radius: 10px;
+  box-shadow: 0 0 0 9999px rgba(15, 16, 24, 0.55);
+  outline: 2px solid #6d399c;
+  outline-offset: 0;
+  transition: left .18s ease, top .18s ease, width .18s ease, height .18s ease;
+  pointer-events: none;
+}
+.eb-practice-card {
+  position: fixed;
+  z-index: 9001;
+  width: 320px;
+  background: #ffffff;
+  color: #1a1a1a;
+  border-radius: 12px;
+  padding: 14px 16px;
+  box-shadow: 0 12px 34px rgba(0, 0, 0, .32);
+  font-size: 13px;
+  line-height: 1.45;
+}
+.eb-practice-step {
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: .08em;
+  text-transform: uppercase;
+  color: #6d399c;
+  margin-bottom: 4px;
+}
+.eb-practice-title { font-size: 15px; font-weight: 700; margin-bottom: 5px; }
+.eb-practice-body { color: #3d3d3d; }
+.eb-practice-actions {
+  display: flex;
+  gap: 8px;
+  justify-content: flex-end;
+  margin-top: 12px;
+}
+.eb-practice-actions button {
+  font: inherit;
+  font-size: 12px;
+  padding: 5px 11px;
+  border-radius: 7px;
+  border: 1px solid rgba(0, 0, 0, .16);
+  background: #f4f4f7;
+  cursor: pointer;
+}
+.eb-practice-actions .eb-practice-next {
+  background: #6d399c;
+  border-color: #6d399c;
+  color: #fff;
+}
+.eb-practice-done { width: 340px; }

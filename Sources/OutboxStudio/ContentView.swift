@@ -15,8 +15,6 @@ struct ContentView: View {
     @State private var previewMode = "desktop"
     @AppStorage("previewDevice") private var previewDeviceID = PreviewDevice.default.id
     @State private var isShowingTeamSheet = false
-    @State private var isShowingSaveTemplate = false
-    @State private var isShowingTemplateLibrary = false
     @State private var isShowingChecklist = false
 
     private var projectTitle: String {
@@ -45,8 +43,8 @@ struct ContentView: View {
                     Button("Start Next Month from This Email…") { webViewStore.showNextMonth = true }
                     if !Branding.builtInTemplates.isEmpty {
                         Divider()
-                        ForEach(Branding.builtInTemplates, id: \.id) { t in
-                            Button(t.title) { loadBuiltInTemplate(t.id) }
+                        ForEach(Branding.builtInTemplates) { t in
+                            Button(t.title) { webViewStore.useBuiltInTemplate(t.id) }
                         }
                     }
                     Divider()
@@ -54,9 +52,11 @@ struct ContentView: View {
                         ForEach(Array(webViewStore.userTemplates.prefix(8))) { t in
                             Button(t.name) { webViewStore.useTemplate(t) }
                         }
-                        Button("Save Current as Template…") { isShowingSaveTemplate = true }
-                        Button("Manage Templates…") { isShowingTemplateLibrary = true }
+                        Button("Save Current as Template…") { webViewStore.showSaveTemplate = true }
                     }
+                    Divider()
+                    Button("Browse All Templates…") { webViewStore.showTemplateBrowser = true }
+                        .keyboardShortcut("t", modifiers: [.command, .shift])
                     Divider()
                     Button("Import HTML File…") { importHTMLFile() }
                     Button("Paste HTML Code…") { pastedHTML = ""; isShowingHTMLPasteSheet = true }
@@ -250,6 +250,14 @@ struct ContentView: View {
                 .help("Click to copy the compiled HTML; use the arrow to download it as a file instead")
             }
         }
+        .onReceive(NotificationCenter.default.publisher(for: .ebDismissSheets)) { _ in
+            // These five live here rather than on the store, so the store
+            // can't close them on its own when the app is quitting.
+            isShowingChecklist = false
+            webViewStore.showSaveTemplate = false
+            isShowingTeamSheet = false
+            isShowingHTMLPasteSheet = false
+        }
         .sheet(isPresented: $isShowingChecklist) {
             ChecklistSheet(store: webViewStore, onClose: { isShowingChecklist = false })
         }
@@ -265,11 +273,14 @@ struct ContentView: View {
         .sheet(isPresented: $webViewStore.showWhatsNew) {
             WhatsNewSheet(onClose: { webViewStore.closeWhatsNew() })
         }
-        .sheet(isPresented: $isShowingSaveTemplate) {
-            SaveTemplateSheet(store: webViewStore, onClose: { isShowingSaveTemplate = false })
+        .sheet(isPresented: $webViewStore.showSaveTemplate) {
+            SaveTemplateSheet(store: webViewStore, onClose: { webViewStore.showSaveTemplate = false })
         }
-        .sheet(isPresented: $isShowingTemplateLibrary) {
-            TemplateLibrarySheet(store: webViewStore, onClose: { isShowingTemplateLibrary = false })
+        .sheet(isPresented: $webViewStore.showSettings) {
+            SettingsSheet(store: webViewStore, onClose: { webViewStore.showSettings = false })
+        }
+        .sheet(isPresented: $webViewStore.showTemplateBrowser) {
+            TemplateBrowserSheet(store: webViewStore, onClose: { webViewStore.showTemplateBrowser = false })
         }
         .onAppear { webViewStore.refreshUserTemplates() }
         .alert("Project converted", isPresented: Binding(
@@ -322,6 +333,7 @@ struct ContentView: View {
     /// Compiles the email and hands the HTML to `then` on the main thread.
     private func withCompiledHTML(_ then: @escaping (String) -> Void) {
         isExporting = true
+        webViewStore.setExportMinify(minifyHTML)
         webViewStore.exportCompiledHTML(minify: minifyHTML) { result in
             DispatchQueue.main.async {
                 isExporting = false
@@ -401,13 +413,6 @@ struct ContentView: View {
 
     // MARK: - Templates
 
-    private func loadBuiltInTemplate(_ id: String) {
-        webViewStore.loadBuiltInTemplate(id) { result in
-            if case .failure(let error) = result {
-                DispatchQueue.main.async { errorMessage = error.localizedDescription }
-            }
-        }
-    }
 
     // MARK: - HTML import (best-effort, from a third-party email template)
 

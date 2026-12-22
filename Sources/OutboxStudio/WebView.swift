@@ -9,6 +9,9 @@ final class WebViewStore: NSObject, ObservableObject, WKNavigationDelegate, WKSc
     /// The "choose an email" screen (shown at launch).
     @Published var showProjectPicker = false
     @Published var showSetup = false
+    @Published var showTemplateBrowser = false
+    @Published var showSaveTemplate = false
+    @Published var showSettings = false
 
     /// True while the guide is standing in for the opening routine, so
     /// that closing it goes on to the project picker. Opened by hand from
@@ -132,6 +135,7 @@ final class WebViewStore: NSObject, ObservableObject, WKNavigationDelegate, WKSc
         webView = WKWebView(frame: .zero, configuration: config)
         super.init()
         config.userContentController.add(self, name: "ebChanged")
+        config.userContentController.add(self, name: "ebExportPrefs")
         config.userContentController.add(self, name: "ebHostingConfig")
         config.userContentController.add(self, name: "ebMediaOrg")
         config.userContentController.add(self, name: "ebBrandKit")
@@ -207,6 +211,13 @@ final class WebViewStore: NSObject, ObservableObject, WKNavigationDelegate, WKSc
     private func injectHostingConfig() {
         guard let literal = try? jsStringLiteral(for: hostingConfigJSON) else { return }
         webView.evaluateJavaScript("window.ebSetHostingConfig(\(literal));", completionHandler: nil)
+        if let overrides = Branding.platformOverridesJSON,
+           let literal = try? jsStringLiteral(for: overrides) {
+            webView.evaluateJavaScript("window.ebSetPlatformOverrides(\(literal));", completionHandler: nil)
+        }
+        // So the size bar shows what would actually be sent.
+        let minify = UserDefaults.standard.bool(forKey: "eb.export.minify")
+        webView.evaluateJavaScript("window.ebSetExportMinify(\(minify));", completionHandler: nil)
     }
 
     /// The editor's <input type="file"> needs the host to show the panel.
@@ -260,6 +271,15 @@ final class WebViewStore: NSObject, ObservableObject, WKNavigationDelegate, WKSc
         case "ebChanged":
             saveState = .unsaved
             scheduleAutosave()
+        case "ebExportPrefs":
+            // The Settings tab's "Squeeze the code" box, writing back to the
+            // same preference the Export menu's switch uses.
+            if let text = message.body as? String,
+               let data = text.data(using: .utf8),
+               let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+               let on = obj["minify"] as? Bool {
+                UserDefaults.standard.set(on, forKey: "eb.export.minify")
+            }
         case "ebHostingConfig":
             if let json = message.body as? String { defaults.set(json, forKey: hostingKey) }
         case "ebMediaOrg":
@@ -383,11 +403,115 @@ final class WebViewStore: NSObject, ObservableObject, WKNavigationDelegate, WKSc
 
     // MARK: - Quitting with unsaved changes
 
-    var needsSaveBeforeQuit: Bool { currentProjectURL != nil && (saveState == .unsaved || saveState == .saving) }
+    /// Work that quitting would lose. This deliberately does NOT require a
+    /// file to exist: an email that has never been saved is the case where
+    /// quitting costs the most, and it used to be the one case that was let
+    /// through without a word.
+    var needsSaveBeforeQuit: Bool { saveState == .unsaved || saveState == .saving }
 
     /// Asks what to do with unsaved edits; `done(true)` means go ahead and quit.
+    /// True when closing this window now would lose work: either edits that
+    /// haven't reached the file yet, or an email that has never been saved at
+    /// all. The untitled case matters most — there is no file to go back to.
+    /// Work that closing this window would lose.
+    ///
+    /// A brand-new document stays `.clean` until something actually changes,
+    /// so an untouched window never asks. `.draft` needs more care: the draft
+    /// file survives a quit and comes back next launch, but `windowWillClose`
+    /// deletes it for every window except the primary one — so for those,
+    /// closing really does throw the work away.
+    var needsSaveBeforeClose: Bool {
+        switch saveState {
+        case .unsaved, .saving: return true
+        case .draft: return currentProjectURL == nil && !isPrimary
+        case .clean, .saved: return false
+        }
+    }
+
+    /// Asks before closing a window that has unsaved work. `done(true)` means
+    /// go ahead and close.
+    /// - Parameter verb: what is about to happen, for the wording —
+    ///   "closing" when the window is going away, "replacing it" when a
+    ///   template is about to take over the canvas.
+    func confirmClose(verb: String = "closing",
+                      discardTitle: String = "Close Without Saving",
+                      _ done: @escaping (Bool) -> Void) {
+        guard needsSaveBeforeClose else { done(true); return }
+        let named = currentProjectURL?.deletingPathExtension().lastPathComponent
+        let alert = NSAlert()
+        alert.messageText = named.map { "Save changes to “\($0)” before \(verb)?" }
+            ?? "Save this email before \(verb)?"
+        alert.informativeText = named == nil
+            ? "It hasn't been saved anywhere yet, so it would be lost."
+            : "You have changes that haven't been saved yet."
+        alert.addButton(withTitle: named == nil ? "Save…" : "Save")
+        alert.addButton(withTitle: discardTitle)
+        alert.addButton(withTitle: "Cancel")
+        switch alert.runModal() {
+        case .alertFirstButtonReturn:
+            autosaveWork?.cancel()
+            if let url = currentProjectURL {
+                writeProject(to: url, stampHistory: true, isDraft: false, manual: true) { done($0) }
+            } else {
+                // Save As is a panel, not a modal: only close once it lands,
+                // and leave the window open if the person backs out of it.
+                saveProjectAsDialogThen { done($0) }
+            }
+        case .alertSecondButtonReturn:
+            done(true)
+        default:
+            done(false)
+        }
+    }
+
+    /// Save As that reports what happened, so a caller waiting to close can
+    /// tell "saved" from "the person cancelled the panel".
+    func saveProjectAsDialogThen(_ done: @escaping (Bool) -> Void) {
+        let panel = NSSavePanel()
+        panel.title = "Save Project"
+        panel.nameFieldStringValue = currentProjectURL?.lastPathComponent ?? "email-project.json"
+        panel.allowedContentTypes = [.json]
+        panel.canCreateDirectories = true
+        panel.begin { [weak self] response in
+            guard response == .OK, let url = panel.url, let self else { done(false); return }
+            self.saveProject(to: url) { done($0) }
+        }
+    }
+
+    /// Closes every sheet this store drives. Quitting needs this: a window
+    /// with a sheet attached will not close, and AppKit abandons the quit when
+    /// a window won't close. Telling AppKit to detach the sheet is not enough,
+    /// because SwiftUI owns the flag and simply puts it back.
+    func dismissSheets() {
+        showSetup = false
+        showWhatsNew = false
+        showProjectPicker = false
+        showTemplateBrowser = false
+        showSaveTemplate = false
+        showSettings = false
+        showSaveVersion = false
+        showNextMonth = false
+    }
+
     func confirmQuit(_ done: @escaping (Bool) -> Void) {
-        guard let url = currentProjectURL else { done(true); return }
+        guard needsSaveBeforeQuit else { done(true); return }
+        guard let url = currentProjectURL else {
+            // Never saved anywhere. Quitting would simply lose it.
+            let alert = NSAlert()
+            alert.messageText = "Save this email before quitting?"
+            alert.informativeText = "It hasn't been saved anywhere yet, so quitting would lose it."
+            alert.addButton(withTitle: "Save…")
+            alert.addButton(withTitle: "Quit Without Saving")
+            alert.addButton(withTitle: "Cancel")
+            switch alert.runModal() {
+            case .alertFirstButtonReturn:
+                autosaveWork?.cancel()
+                saveProjectAsDialogThen { done($0) }
+            case .alertSecondButtonReturn: done(true)
+            default: done(false)
+            }
+            return
+        }
         let name = url.deletingPathExtension().lastPathComponent
         let conflict = externalChangeDetected(at: url)
         let alert = NSAlert()
@@ -1131,6 +1255,17 @@ final class WebViewStore: NSObject, ObservableObject, WKNavigationDelegate, WKSc
 
     /// Runs the page's export routine and returns the compiled, email-ready HTML.
     /// `minify`: same look with fewer characters (for senders that cap the size).
+    /// Starts the three-step practice run on the canvas.
+    func startPracticeRun() {
+        webView.evaluateJavaScript("window.ebStartPracticeRun && window.ebStartPracticeRun();",
+                                   completionHandler: nil)
+    }
+
+    /// Keeps the editor's size bar in step with the Export menu's switch.
+    func setExportMinify(_ on: Bool) {
+        webView.evaluateJavaScript("window.ebSetExportMinify(\(on));", completionHandler: nil)
+    }
+
     func exportCompiledHTML(minify: Bool = false, completion: @escaping (Result<String, Error>) -> Void) {
         webView.evaluateJavaScript(minify ? "window.ebExportHTML({ minify: true });" : "window.ebExportHTML();") { result, error in
             if let error {

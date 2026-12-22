@@ -1,0 +1,217 @@
+import SwiftUI
+
+// =========================================================================
+// Settings: the things that belong to the person rather than to the email
+// they happen to have open — their name, where pictures get uploaded, the
+// folder they share with their team, and how the exported file is written.
+//
+// All of this existed before, but only inside the first-run guide. Skip that
+// guide and there was no way back to any of it. This is the way back.
+// =========================================================================
+
+struct SettingsSheet: View {
+    @ObservedObject var store: WebViewStore
+    let onClose: () -> Void
+
+    @AppStorage("eb.export.minify") private var minifyHTML = false
+
+    @State private var name = ""
+    @State private var cloudName = ""
+    @State private var uploadPreset = ""
+    @State private var testState = TestState.idle
+    @State private var testMessage = ""
+    @State private var savedNote = ""
+
+    private enum TestState { case idle, running, ok, failed }
+
+    private var hostingFilledIn: Bool {
+        !cloudName.trimmingCharacters(in: .whitespaces).isEmpty
+            && !uploadPreset.trimmingCharacters(in: .whitespaces).isEmpty
+    }
+
+    var body: some View {
+        VStack(spacing: 0) {
+            HStack {
+                Label("Settings", systemImage: "gearshape").font(.headline)
+                Spacer()
+                Button("Done") { save(); onClose() }
+                    .buttonStyle(.borderedProminent)
+                    .keyboardShortcut(.defaultAction)
+            }
+            .padding(12)
+            Divider()
+
+            ScrollView {
+                VStack(alignment: .leading, spacing: 22) {
+                    you
+                    Divider()
+                    hosting
+                    Divider()
+                    team
+                    Divider()
+                    exporting
+                    Divider()
+                    guideAgain
+                }
+                .padding(16)
+            }
+        }
+        .frame(width: 580, height: 620)
+        .onAppear {
+            name = store.userName
+            let current = store.hostingSettings
+            cloudName = current.cloudName
+            uploadPreset = current.uploadPreset
+        }
+        .onDisappear { save() }
+    }
+
+    // ---- Sections --------------------------------------------------------
+
+    private var you: some View {
+        section("You", "Who edits and saves show up as.") {
+            TextField(NSFullUserName(), text: $name)
+                .textFieldStyle(.roundedBorder)
+                .frame(maxWidth: 280)
+            Text("Used to stamp saved versions and templates, and to hold the lock on a shared project while you have it open.")
+                .font(.caption).foregroundStyle(.secondary)
+        }
+    }
+
+    private var hosting: some View {
+        section("Pictures", "Where the pictures you add get uploaded to.") {
+            Text("Email can't carry pictures from your Mac — they have to sit on the web somewhere, and the email points at them. A free Cloudinary account does this. Without one you can still build emails, but every picture has to be a web address you paste in yourself.")
+                .font(.caption).foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+
+            Grid(alignment: .leading, horizontalSpacing: 10, verticalSpacing: 7) {
+                GridRow {
+                    Text("Cloud name").font(.caption).gridColumnAlignment(.trailing)
+                    TextField("your-cloud-name", text: $cloudName)
+                        .textFieldStyle(.roundedBorder).frame(width: 240)
+                }
+                GridRow {
+                    Text("Upload preset").font(.caption).gridColumnAlignment(.trailing)
+                    TextField("your preset name", text: $uploadPreset)
+                        .textFieldStyle(.roundedBorder).frame(width: 240)
+                }
+            }
+            .onChange(of: cloudName) { _ in testState = .idle }
+            .onChange(of: uploadPreset) { _ in testState = .idle }
+
+            // The preset has to be an *unsigned* one, and that is the part
+            // people get wrong. The only way to know is to try an upload.
+            HStack(spacing: 10) {
+                Button(testState == .running ? "Testing…" : "Test Upload") { runTest() }
+                    .disabled(!hostingFilledIn || testState == .running)
+                switch testState {
+                case .ok:
+                    Label("Working", systemImage: "checkmark.circle.fill")
+                        .foregroundStyle(.green).font(.caption)
+                case .failed:
+                    Label(testMessage, systemImage: "exclamationmark.triangle.fill")
+                        .foregroundStyle(.orange).font(.caption)
+                        .fixedSize(horizontal: false, vertical: true)
+                default:
+                    EmptyView()
+                }
+                Spacer()
+            }
+
+            Text("The preset must be an unsigned one — that's the setting people usually miss, and the test above is the only way to be sure.")
+                .font(.caption2).foregroundStyle(.tertiary)
+                .fixedSize(horizontal: false, vertical: true)
+
+            Link("Open Cloudinary settings", destination: URL(string: "https://console.cloudinary.com/settings/upload")!)
+                .font(.caption)
+        }
+    }
+
+    private var team: some View {
+        section("Team folder", "A folder you and your coworkers share.") {
+            if let folder = store.teamFolder {
+                HStack(spacing: 8) {
+                    Image(systemName: "folder.fill").foregroundStyle(.secondary)
+                    Text(folder.lastPathComponent).fontWeight(.medium)
+                    Button("Reveal") { NSWorkspace.shared.activateFileViewerSelecting([folder]) }
+                        .buttonStyle(.link)
+                    Spacer()
+                }
+                Text(folder.path).font(.caption2).foregroundStyle(.tertiary).lineLimit(1).truncationMode(.middle)
+                Text("Emails, templates and the brand kit live here, so everyone sees the same ones.")
+                    .font(.caption).foregroundStyle(.secondary)
+                Button("Choose a Different Folder…") { store.chooseTeamFolder() }
+            } else {
+                Text("Not set. Everything is kept on this Mac only — templates, the brand kit and your emails.")
+                    .font(.caption).foregroundStyle(.secondary)
+                Button("Choose Team Folder…") { store.chooseTeamFolder() }
+            }
+        }
+    }
+
+    private var exporting: some View {
+        section("Exported file", "How the finished HTML is written out.") {
+            Toggle("Squeeze the code when exporting", isOn: $minifyHTML)
+                .onChange(of: minifyHTML) { on in store.setExportMinify(on) }
+            Text("Makes the file smaller without changing how the email looks. Worth leaving on — Gmail cuts off emails over about 102KB, and the bar at the bottom left shows how close you are.")
+                .font(.caption).foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+            Text("Which platform you send through is set per email, in the Settings tab on the right of the canvas.")
+                .font(.caption2).foregroundStyle(.tertiary)
+        }
+    }
+
+    private var guideAgain: some View {
+        section("First-run guide", "The walkthrough from the first time you opened the app.") {
+            Button("Run the Setup Guide Again") {
+                save()
+                onClose()
+                // One hop, so this sheet is fully gone before the next opens:
+                // two sheets at once on one window just loses the second.
+                DispatchQueue.main.async { store.showSetup = true }
+            }
+        }
+    }
+
+    // ---- Doing things ----------------------------------------------------
+
+    @ViewBuilder
+    private func section<Content: View>(_ title: String, _ subtitle: String,
+                                        @ViewBuilder _ content: () -> Content) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title).font(.headline)
+                Text(subtitle).font(.caption).foregroundStyle(.secondary)
+            }
+            content()
+        }
+    }
+
+    private func save() {
+        store.userName = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        let cloud = cloudName.trimmingCharacters(in: .whitespaces)
+        let preset = uploadPreset.trimmingCharacters(in: .whitespaces)
+        let current = store.hostingSettings
+        // Only write when something changed: setHostingSettings pushes the
+        // config into the editor, which is not free.
+        if cloud != current.cloudName || preset != current.uploadPreset {
+            store.setHostingSettings(cloudName: cloud, uploadPreset: preset)
+        }
+    }
+
+    private func runTest() {
+        testState = .running
+        CloudinaryCheck.test(cloudName: cloudName, uploadPreset: uploadPreset) { result in
+            switch result {
+            case .ok:
+                testState = .ok
+                // Keep a working account the moment it's proven to work, so
+                // closing the window some other way can't lose it.
+                save()
+            case .failed(let message):
+                testState = .failed
+                testMessage = message
+            }
+        }
+    }
+}
