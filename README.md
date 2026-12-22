@@ -1,0 +1,61 @@
+# Outbox Studio
+
+A Mac app for designing HTML emails — newsletters, announcements, anything you'd paste into a mail tool. Drag rows and blocks onto a page, edit in place, and export email-safe HTML that holds up in Gmail, Outlook and Apple Mail.
+
+No account, no subscription, no server. Your emails are files on your Mac.
+
+---
+
+## Install
+
+1. Download **`Outbox-Studio.zip`** from the [latest release](../../releases/latest).
+2. Double-click the zip, then drag **Outbox Studio** into your Applications folder.
+3. **The first time only:** right-click the app and choose **Open**, then click **Open** again in the warning.
+
+That warning appears because the app isn't signed with a paid Apple Developer certificate. macOS shows it for any app it hasn't seen before. After the first launch it opens normally.
+
+Requires macOS 13 (Ventura) or later. Universal — runs on Apple Silicon and Intel.
+
+## First run
+
+A setup guide opens by itself and takes about two minutes:
+
+- **Your name** — stamped on the emails you save, so a team can see who changed what. It lives on your Mac. There's no sign-up and no password.
+- **Where your emails are kept** — just this Mac, or a folder you share with other people (Google Drive, iCloud Drive, Dropbox, OneDrive). Everyone pointing at the same folder sees the same emails, with a warning when someone else has one open.
+- **Image hosting** — pictures in an email have to live on the web, or they show as broken boxes for everyone you send to. The guide walks you through connecting a free [Cloudinary](https://cloudinary.com) account of your own, and tests it. Skippable; everything else works without it.
+
+The guide is always in **Help ▸ Setup Guide…**
+
+## What it does
+
+- **Rows and blocks** — 1, 2 or 3 columns; heading, text, image, button, divider, spacer and social icons.
+- **Desktop, phone and print views** — the phone layout can be adjusted on its own, and those changes ship inside the exported email as media queries.
+- **Type controls** — fonts (web-safe and Google Fonts), colour, size, alignment, line spacing and paragraph spacing, per block or per highlighted paragraph.
+- **Export HTML** — copy or download email-safe HTML (nested tables, inline styles, responsive stacking), with optional minifying for tools that cap message length.
+- **Print PDF** — lay the same content out on US Letter, front and back, for a paper handout.
+- **Import** — bring in an existing HTML email and keep its layout: sections become rows, cells become columns, and backgrounds, fonts, images and buttons carry over.
+- **Media library** — upload once to your own Cloudinary account, reuse anywhere, organised in folders.
+- **Pre-send check** — flags placeholder images, missing alt text, empty or broken links, leftover starter text and dates that have already passed.
+- **Saved rows and templates** — keep a section or a whole email to start from next time, shared through your folder if you use one.
+
+Press **?** at the bottom left for every keyboard shortcut.
+
+## Build from source
+
+```bash
+git clone https://github.com/Devsavery/outbox-studio.git
+cd outbox-studio
+./build.sh --install
+```
+
+Needs Xcode command line tools. `./build.sh` alone produces `dist/Outbox Studio.app` and `dist/Outbox-Studio.zip`; adding `--install` also copies it into `/Applications`.
+
+The app is a SwiftUI shell around a `WKWebView` that hosts the editor (`Sources/OutboxStudio/Resources/editor.js`). The Swift side handles windows, files, sharing, printing and uploads; the editor handles everything on the canvas. They talk over a small set of `window.eb*` functions and `WKScriptMessageHandler` messages.
+
+## Privacy
+
+Nothing is sent anywhere except the pictures you upload, which go to your own Cloudinary account using your own unsigned upload preset. There is no server behind this app, no telemetry, and no account with anyone. Your emails, templates and saved rows are plain files on your Mac or in the folder you chose.
+
+## Licence
+
+MIT — see [LICENSE](LICENSE).

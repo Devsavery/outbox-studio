@@ -1,0 +1,239 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Outbox Studio</title>
+<link rel="stylesheet" href="editor.css">
+</head>
+<body>
+<div class="eb-app">
+
+  <aside class="eb-rail">
+    <div class="eb-rail-section">
+      <h2 class="eb-rail-title">Layout</h2>
+      <div class="eb-rail-item" draggable="true" data-layout="1">
+        <span class="eb-rail-swatch"><span class="eb-swatch-col" style="width:100%"></span></span>
+        <span class="eb-rail-label">1 Column</span>
+      </div>
+      <div class="eb-rail-item" draggable="true" data-layout="2">
+        <span class="eb-rail-swatch"><span class="eb-swatch-col" style="width:47%"></span><span class="eb-swatch-col" style="width:47%"></span></span>
+        <span class="eb-rail-label">2 Columns</span>
+      </div>
+      <div class="eb-rail-item" draggable="true" data-layout="3">
+        <span class="eb-rail-swatch"><span class="eb-swatch-col" style="width:30%"></span><span class="eb-swatch-col" style="width:30%"></span><span class="eb-swatch-col" style="width:30%"></span></span>
+        <span class="eb-rail-label">3 Columns</span>
+      </div>
+    </div>
+
+    <div class="eb-rail-section">
+      <h2 class="eb-rail-title">Elements</h2>
+      <div class="eb-rail-item" draggable="true" data-element-type="header">
+        <span class="eb-rail-icon">H</span>
+        <span class="eb-rail-label">Heading</span>
+      </div>
+      <div class="eb-rail-item" draggable="true" data-element-type="text">
+        <span class="eb-rail-icon">&para;</span>
+        <span class="eb-rail-label">Text</span>
+      </div>
+      <div class="eb-rail-item" draggable="true" data-element-type="image">
+        <span class="eb-rail-icon">&#128247;</span>
+        <span class="eb-rail-label">Image</span>
+      </div>
+      <div class="eb-rail-item" draggable="true" data-element-type="cta">
+        <span class="eb-rail-icon">&#9724;</span>
+        <span class="eb-rail-label">Button</span>
+      </div>
+      <div class="eb-rail-item" draggable="true" data-element-type="divider">
+        <span class="eb-rail-icon">&mdash;</span>
+        <span class="eb-rail-label">Divider</span>
+      </div>
+      <div class="eb-rail-item" draggable="true" data-element-type="spacer">
+        <span class="eb-rail-icon">&#8597;</span>
+        <span class="eb-rail-label">Spacer</span>
+      </div>
+      <div class="eb-rail-item" draggable="true" data-element-type="social">
+        <span class="eb-rail-icon">&#9679;&#9679;</span>
+        <span class="eb-rail-label">Social Icons</span>
+      </div>
+    </div>
+
+    <div class="eb-rail-section">
+      <h2 class="eb-rail-title">Media</h2>
+      <button type="button" id="eb-rail-media" class="eb-rail-item eb-rail-button">
+        <span class="eb-rail-icon">&#128444;</span>
+        <span class="eb-rail-label">Media Library</span>
+      </button>
+    </div>
+  </aside>
+
+  <main class="eb-canvas-wrap">
+    <div id="eb-print-modebar" class="eb-print-modebar" role="group" aria-label="Print tools" hidden>
+      <button type="button" data-tool="move" title="Move tool (V): drag boxes anywhere and resize them from the corners. What's inside can't be edited by accident."><span class="eb-pm-icon">&#10021;</span>Move<kbd>V</kbd></button>
+      <button type="button" data-tool="edit" title="Edit tool (T): click into text and pictures to change them. Double-click a block in Move to jump here."><span class="eb-pm-icon eb-pm-t">T</span>Edit<kbd>T</kbd></button>
+    </div>
+    <div id="eb-mobile-note" class="eb-mobile-note" hidden>
+      <strong id="eb-device-label">Mobile preview</strong><span id="eb-device-text"> &mdash; this is how the email stacks at phone width.</span><span id="eb-print-controls" class="eb-print-controls" hidden></span>
+    </div>
+    <div id="eb-canvas" class="eb-canvas">
+      <div class="eb-empty-hint" id="eb-empty-hint">
+        Drag a layout onto the canvas to add your first row
+      </div>
+    </div>
+    <div class="eb-add-row-wrap">
+      <button id="eb-add-row-btn" class="eb-add-row-btn" type="button">+ Add Row</button>
+      <div id="eb-add-row-menu" class="eb-add-row-menu" hidden>
+        <button type="button" data-layout="1">1 Column</button>
+        <button type="button" data-layout="2">2 Columns</button>
+        <button type="button" data-layout="3">3 Columns</button>
+        <button type="button" data-layout="4">4 Columns</button>
+      </div>
+    </div>
+  </main>
+
+  <aside class="eb-inspector">
+    <div class="eb-inspector-tabs" id="eb-inspector-tabs">
+      <button class="eb-tab active" data-tab="content">Content</button>
+      <button class="eb-tab" data-tab="rows">Rows</button>
+      <button class="eb-tab" data-tab="saved">Saved</button>
+      <button class="eb-tab" data-tab="settings">Settings</button>
+    </div>
+    <div class="eb-inspector-body" id="eb-inspector-body"></div>
+  </aside>
+
+</div>
+
+<input type="file" id="eb-file-input" accept="image/*" hidden>
+
+<input type="file" id="eb-file-input-multi" accept="image/*" multiple hidden>
+
+<div id="eb-library" class="eb-library" hidden>
+  <div class="eb-lib">
+    <aside class="eb-lib-side">
+      <div class="eb-lib-side-title">Media</div>
+      <nav id="eb-lib-folders" class="eb-lib-folders"></nav>
+      <button type="button" id="eb-library-newfolder" class="eb-lib-newfolder">+ New folder</button>
+      <div id="eb-library-newfolder-row" class="eb-lib-newfolder-row" hidden>
+        <input type="text" id="eb-library-newfolder-name" class="eb-text-input" placeholder="Folder name">
+        <div class="eb-lib-newfolder-btns">
+          <button type="button" id="eb-library-newfolder-add" class="eb-btn eb-btn-primary">Add</button>
+          <button type="button" id="eb-library-newfolder-cancel" class="eb-btn">Cancel</button>
+        </div>
+      </div>
+    </aside>
+    <section class="eb-lib-main">
+      <header class="eb-lib-head">
+        <h2 id="eb-library-title" class="eb-lib-title">Media Library</h2>
+        <input type="search" id="eb-library-search" class="eb-lib-search" placeholder="Search images">
+        <button type="button" id="eb-library-upload" class="eb-btn eb-btn-primary">&#8593; Upload</button>
+        <button type="button" id="eb-library-close" class="eb-lib-close" title="Close">&times;</button>
+      </header>
+      <div class="eb-lib-bar">
+        <span id="eb-library-count" class="eb-lib-count"></span>
+        <span class="eb-lib-spacer"></span>
+        <label class="eb-lib-ctl">Sort
+          <select id="eb-library-sort" class="eb-select">
+            <option value="new">Newest</option>
+            <option value="old">Oldest</option>
+            <option value="name">Name</option>
+          </select>
+        </label>
+        <label class="eb-lib-ctl">Size <input type="range" id="eb-library-size" min="120" max="260" value="170"></label>
+        <button type="button" id="eb-library-refresh" class="eb-btn" title="Reload from Cloudinary">Refresh</button>
+      </div>
+      <div id="eb-library-msg" class="eb-library-msg"></div>
+      <div id="eb-library-grid" class="eb-lib-grid"></div>
+      <div id="eb-library-drop" class="eb-lib-drop" hidden><div>Drop images to upload</div></div>
+    </section>
+  </div>
+</div>
+
+<div id="eb-imged" class="eb-imged" hidden>
+  <div class="eb-imged-panel">
+    <div class="eb-imged-head">
+      <h2 class="eb-lib-title">Edit Image</h2>
+      <span id="eb-imged-name" class="eb-imged-name"></span>
+      <button type="button" id="eb-imged-close" class="eb-lib-close" title="Close">&times;</button>
+    </div>
+    <div class="eb-imged-body">
+      <div class="eb-imged-stagewrap">
+        <div id="eb-imged-stage" class="eb-imged-stage">
+          <canvas id="eb-imged-canvas"></canvas>
+          <div id="eb-imged-box" class="eb-imged-box">
+            <i data-h="nw"></i><i data-h="n"></i><i data-h="ne"></i><i data-h="e"></i>
+            <i data-h="se"></i><i data-h="s"></i><i data-h="sw"></i><i data-h="w"></i>
+          </div>
+        </div>
+        <div id="eb-imged-status" class="eb-imged-status"></div>
+      </div>
+      <aside class="eb-imged-side">
+        <div class="eb-imged-sec">
+          <div class="eb-imged-label">Crop</div>
+          <div id="eb-imged-aspects" class="eb-imged-chips">
+            <button type="button" data-aspect="free" class="active">Free</button>
+            <button type="button" data-aspect="orig">Original</button>
+            <button type="button" data-aspect="1">1:1</button>
+            <button type="button" data-aspect="1.5">3:2</button>
+            <button type="button" data-aspect="1.3333">4:3</button>
+            <button type="button" data-aspect="1.7778">16:9</button>
+            <button type="button" data-aspect="0.8">4:5</button>
+            <button type="button" data-aspect="0.6667">2:3</button>
+          </div>
+        </div>
+        <div class="eb-imged-sec">
+          <div class="eb-imged-label">Transform</div>
+          <div class="eb-imged-chips">
+            <button type="button" id="eb-imged-rotl">&#8634; Rotate left</button>
+            <button type="button" id="eb-imged-rotr">&#8635; Rotate right</button>
+            <button type="button" id="eb-imged-fliph">&#8596; Flip</button>
+            <button type="button" id="eb-imged-flipv">&#8597; Flip</button>
+          </div>
+        </div>
+        <div class="eb-imged-sec">
+          <div class="eb-imged-label">Resize (pixels)</div>
+          <div class="eb-imged-size">
+            <input type="number" id="eb-imged-w" min="1" max="6000">
+            <button type="button" id="eb-imged-lock" class="eb-imged-lock active" title="Keep proportions">&#128279;</button>
+            <input type="number" id="eb-imged-h" min="1" max="6000">
+          </div>
+          <div class="eb-imged-chips">
+            <button type="button" data-maxw="600">600 w</button>
+            <button type="button" data-maxw="800">800 w</button>
+            <button type="button" data-maxw="1200">1200 w</button>
+            <button type="button" data-maxw="0">Original</button>
+          </div>
+        </div>
+        <div class="eb-imged-sec">
+          <div class="eb-imged-label">Output</div>
+          <div class="eb-imged-chips" id="eb-imged-formats">
+            <button type="button" data-fmt="jpeg" class="active">JPEG</button>
+            <button type="button" data-fmt="png">PNG</button>
+          </div>
+          <label class="eb-imged-q" id="eb-imged-qrow">Quality <input type="range" id="eb-imged-quality" min="50" max="100" value="90"> <span id="eb-imged-qval">90</span></label>
+          <div id="eb-imged-info" class="eb-imged-info"></div>
+        </div>
+        <div class="eb-imged-note">Saved as a new image in your library. The original is never changed.</div>
+      </aside>
+    </div>
+    <div class="eb-imged-foot">
+      <button type="button" id="eb-imged-reset" class="eb-btn">Reset</button>
+      <span class="eb-lib-spacer"></span>
+      <button type="button" id="eb-imged-cancel" class="eb-btn">Cancel</button>
+      <button type="button" id="eb-imged-save" class="eb-btn eb-btn-primary">Save as new image</button>
+    </div>
+  </div>
+</div>
+
+<div id="eb-popover" class="eb-popover" hidden>
+  <label id="eb-popover-label" class="eb-popover-label" for="eb-popover-input">Edit</label>
+  <input id="eb-popover-input" class="eb-popover-input" type="text" />
+  <div class="eb-popover-actions">
+    <button id="eb-popover-cancel" class="eb-popover-btn eb-popover-btn-secondary" type="button">Cancel</button>
+    <button id="eb-popover-apply" class="eb-popover-btn eb-popover-btn-primary" type="button">Apply</button>
+  </div>
+</div>
+
+<script src="templates.js"></script>
+<script src="editor.js"></script>
+</body>
+</html>

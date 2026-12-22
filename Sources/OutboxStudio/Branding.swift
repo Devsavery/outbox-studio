@@ -1,0 +1,26 @@
+import Foundation
+
+// =========================================================================
+// Names and defaults in one place.
+//
+// Outbox Studio ships with nothing configured: no name, no shared folder,
+// no image hosting. The setup guide (SetupWizard.swift) collects all three
+// on first launch, and everything it collects stays on the person's Mac.
+// =========================================================================
+
+enum Branding {
+    static let appName = "Outbox Studio"
+
+    /// No image hosting until the person connects their own account.
+    static let defaultHostingJSON: String? = nil
+
+    /// No ready-made emails; people build their own and keep them with
+    /// "Save Current as Template…".
+    static let builtInTemplates: [(id: String, title: String)] = []
+
+    /// The setup guide runs the first time the app opens.
+    static let runsSetupOnFirstLaunch = true
+
+    static let cloudinarySignUpURL = "https://cloudinary.com/users/register_free"
+    static let cloudinarySettingsURL = "https://console.cloudinary.com/settings/upload"
+}

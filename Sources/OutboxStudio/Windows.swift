@@ -1,0 +1,77 @@
+import SwiftUI
+import AppKit
+
+/// What a new editor window should do when it opens.
+struct WindowRequest: Codable, Hashable {
+    var id = UUID()
+    /// A project to open straight away; nil shows the "choose an email" screen.
+    var projectPath: String?
+}
+
+/// Lets code outside a SwiftUI view open another editor window.
+enum WindowOpener {
+    static var open: ((WindowRequest) -> Void)?
+
+    static func newWindow() { open?(WindowRequest()) }
+
+    static func newWindow(opening url: URL) { open?(WindowRequest(projectPath: url.path)) }
+
+    static func newWindowOpenDialog() {
+        let panel = NSOpenPanel()
+        panel.title = "Open Project in New Window"
+        panel.allowedContentTypes = [.json]
+        panel.allowsMultipleSelection = false
+        panel.canChooseDirectories = false
+        panel.begin { response in
+            guard response == .OK, let url = panel.url else { return }
+            WebViewStore.openInWindow(url)
+        }
+    }
+}
+
+/// One editor window: owns its own store (editor, project, autosave, locks).
+struct EditorWindowRoot: View {
+    @StateObject private var store: WebViewStore
+    @Environment(\.openWindow) private var openWindow
+
+    init(request: WindowRequest) {
+        let launch: WebViewStore.Launch
+        if WebViewStore.openStores.isEmpty { launch = .primary }
+        else if let path = request.projectPath { launch = .project(URL(fileURLWithPath: path)) }
+        else { launch = .picker }
+        _store = StateObject(wrappedValue: WebViewStore(launch: launch))
+    }
+
+    var body: some View {
+        ContentView(webViewStore: store)
+            .frame(minWidth: 900, minHeight: 600)
+            .focusedSceneObject(store)
+            .background(WindowCloseWatcher { store.windowWillClose() })
+            .onAppear { WindowOpener.open = { openWindow(id: "editor", value: $0) } }
+    }
+}
+
+/// Reports when the window hosting this view is about to close.
+struct WindowCloseWatcher: NSViewRepresentable {
+    let onClose: () -> Void
+
+    func makeNSView(context: Context) -> NSView {
+        let view = NSView()
+        DispatchQueue.main.async {
+            guard let window = view.window else { return }
+            context.coordinator.token = NotificationCenter.default.addObserver(
+                forName: NSWindow.willCloseNotification, object: window, queue: .main
+            ) { _ in onClose() }
+        }
+        return view
+    }
+
+    func updateNSView(_ nsView: NSView, context: Context) {}
+
+    func makeCoordinator() -> Coordinator { Coordinator() }
+
+    final class Coordinator {
+        var token: NSObjectProtocol?
+        deinit { if let token { NotificationCenter.default.removeObserver(token) } }
+    }
+}

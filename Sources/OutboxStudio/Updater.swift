@@ -1,0 +1,157 @@
+import Foundation
+import AppKit
+
+// =========================================================================
+// Self-update from the shared team folder.
+//
+// `publish.sh` puts the packaged app (Email-Builder.zip) and a small
+// latest.json in "<team folder>/App Updates". Every Mac checks that file at
+// launch (and from the app menu); when the build there is newer than the
+// running one, it offers to install it: unzip to a temp folder, quit, swap
+// the app in place, relaunch.
+// =========================================================================
+
+struct UpdateInfo: Decodable {
+    var build: Int
+    var version: String
+    var notes: String?
+}
+
+extension WebViewStore {
+    private var updatesFolder: URL? { teamFolder?.appendingPathComponent("App Updates", isDirectory: true) }
+
+    /// This copy's build number (CFBundleVersion); 0 when run unpackaged.
+    private var runningBuild: Int {
+        Int(Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "") ?? 0
+    }
+
+    private var isPackagedApp: Bool { Bundle.main.bundlePath.hasSuffix(".app") }
+
+    /// `interactive` = the person asked (show "up to date" / errors too).
+    func checkForUpdates(interactive: Bool) {
+        guard isPackagedApp else {
+            if interactive { info("Updates only work in the packaged app.") }
+            return
+        }
+        guard let folder = updatesFolder else {
+            if interactive { info("Choose your team folder first (Team button) — updates are shared through it.") }
+            return
+        }
+        let manifest = folder.appendingPathComponent("latest.json")
+        DispatchQueue.global(qos: .utility).async { [weak self] in
+            let data = try? Data(contentsOf: manifest)
+            let latest = data.flatMap { try? JSONDecoder().decode(UpdateInfo.self, from: $0) }
+            DispatchQueue.main.async {
+                guard let self else { return }
+                guard let latest else {
+                    if interactive { self.info("No update has been published to the team folder yet.") }
+                    return
+                }
+                if latest.build > self.runningBuild {
+                    self.offerUpdate(latest, zip: folder.appendingPathComponent("Email-Builder.zip"))
+                } else if interactive {
+                    self.info("You're up to date (version \(latest.version)).")
+                }
+            }
+        }
+    }
+
+    private func info(_ text: String) {
+        let alert = NSAlert()
+        alert.messageText = text
+        alert.runModal()
+    }
+
+    private func offerUpdate(_ update: UpdateInfo, zip: URL) {
+        // A sheet (start screen, what's-new) left open swallows clicks meant for
+        // the alert and can stop the app from quitting, so clear them first and
+        // put them back if the person chooses Later.
+        let hadPicker = showProjectPicker, hadWhatsNew = showWhatsNew
+        showProjectPicker = false
+        showWhatsNew = false
+        func restoreSheets() {
+            if hadWhatsNew { showWhatsNew = true } else if hadPicker { showProjectPicker = true }
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { [weak self] in
+            guard let self else { return }
+            NSApp.activate(ignoringOtherApps: true)
+            let alert = NSAlert()
+            alert.messageText = "A new version of \(Branding.appName) is available"
+            var body = "Version \(update.version) is in the team folder."
+            if let notes = update.notes, !notes.isEmpty { body += "\n\n\(notes)" }
+            body += "\n\nYour work is autosaved. The app will restart to finish installing."
+            alert.informativeText = body
+            alert.addButton(withTitle: "Update and Restart")
+            alert.addButton(withTitle: "Later")
+            guard alert.runModal() == .alertFirstButtonReturn else { restoreSheets(); return }
+
+            // Don't restart over unsaved edits.
+            if WebViewStore.anyUnsaved {
+                let warn = NSAlert()
+                warn.messageText = "Save your changes first"
+                warn.informativeText = "You have changes that haven't been saved yet. Wait for “Saved” in the title bar (or press ⌘S), then check for updates again."
+                warn.runModal()
+                restoreSheets()
+                return
+            }
+            self.install(zip: zip)
+        }
+    }
+
+    private func install(zip: URL) {
+        let fm = FileManager.default
+        let work = fm.temporaryDirectory.appendingPathComponent("OutboxStudioUpdate-\(UUID().uuidString)", isDirectory: true)
+        let dest = Bundle.main.bundlePath
+        do {
+            try fm.createDirectory(at: work, withIntermediateDirectories: true)
+            let localZip = work.appendingPathComponent("update.zip")
+            try fm.copyItem(at: zip, to: localZip)   // pulls it down if Drive streams it
+            let unpack = work.appendingPathComponent("new", isDirectory: true)
+            try fm.createDirectory(at: unpack, withIntermediateDirectories: true)
+            let unzip = Process()
+            unzip.executableURL = URL(fileURLWithPath: "/usr/bin/ditto")
+            unzip.arguments = ["-x", "-k", localZip.path, unpack.path]
+            try unzip.run()
+            unzip.waitUntilExit()
+            guard unzip.terminationStatus == 0,
+                  let app = try fm.contentsOfDirectory(atPath: unpack.path).first(where: { $0.hasSuffix(".app") }) else {
+                throw NSError(domain: "OutboxStudio", code: 40, userInfo: [NSLocalizedDescriptionKey: "The update file couldn't be unpacked."])
+            }
+            guard fm.isWritableFile(atPath: (dest as NSString).deletingLastPathComponent) else {
+                throw NSError(domain: "OutboxStudio", code: 41, userInfo: [NSLocalizedDescriptionKey: "This app's folder isn't writable, so it can't replace itself. Move Outbox Studio into Applications and try again."])
+            }
+            let newApp = unpack.appendingPathComponent(app).path
+            let script = work.appendingPathComponent("swap.sh")
+            let text = """
+            #!/bin/bash
+            while kill -0 \(ProcessInfo.processInfo.processIdentifier) 2>/dev/null; do sleep 0.3; done
+            DEST="\(dest)"
+            NEW="\(newApp)"
+            rm -rf "$DEST.old"
+            if mv "$DEST" "$DEST.old"; then
+              if /usr/bin/ditto "$NEW" "$DEST"; then
+                /usr/bin/xattr -dr com.apple.quarantine "$DEST" 2>/dev/null
+                rm -rf "$DEST.old"
+              else
+                rm -rf "$DEST"; mv "$DEST.old" "$DEST"
+              fi
+            fi
+            /usr/bin/open "$DEST"
+            rm -rf "\(work.path)"
+            """
+            try text.write(to: script, atomically: true, encoding: .utf8)
+            let p = Process()
+            p.executableURL = URL(fileURLWithPath: "/bin/bash")
+            p.arguments = ["-c", "nohup /bin/bash '\(script.path)' >/dev/null 2>&1 &"]
+            try p.run()
+            p.waitUntilExit()
+            NSApp.terminate(nil)
+            // If something (a stray sheet, a delegate) blocks a normal quit, make sure we
+            // still leave so the swap script can run.
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { exit(0) }
+        } catch {
+            try? fm.removeItem(at: work)
+            lastError = "Couldn't install the update: \(error.localizedDescription)"
+        }
+    }
+}
