@@ -139,13 +139,18 @@ extension WebViewStore {
         spinner.isIndeterminate = true
         spinner.startAnimation(nil)
         waiting.accessoryView = spinner
+        // An alert always shows a button, so make the one it shows mean
+        // something: stop the download and carry on with this version.
+        waiting.addButton(withTitle: "Cancel")
         let window = waiting.window
 
-        URLSession.shared.downloadTask(with: url) { [weak self] temp, response, error in
+        let task = URLSession.shared.downloadTask(with: url) { [weak self] temp, response, error in
             DispatchQueue.main.async {
                 NSApp.abortModal()
                 window.orderOut(nil)
                 guard let self else { completion(nil); return }
+                // Cancelled from the sheet: not a failure, so say nothing.
+                if (error as? URLError)?.code == .cancelled { completion(nil); return }
                 let code = (response as? HTTPURLResponse)?.statusCode ?? 0
                 guard let temp, error == nil, code == 200 else {
                     self.lastError = "Couldn't download the update: "
@@ -164,8 +169,9 @@ extension WebViewStore {
                     completion(nil)
                 }
             }
-        }.resume()
-        waiting.runModal()
+        }
+        task.resume()
+        if waiting.runModal() == .alertFirstButtonReturn { task.cancel() }
     }
 
     private func install(zip: URL) {
