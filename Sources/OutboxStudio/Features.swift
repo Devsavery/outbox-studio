@@ -320,6 +320,8 @@ enum WhatsNew {
 
     /// Shown once after each update of the shareable build.
     static let genericItems: [(icon: String, title: String, detail: String)] = [
+        ("rectangle.grid.2x2", "Four starter designs",
+         "Templates now opens with Corporate Bold, Charity Press, Modern Agency and Editorial Soft — four finished layouts rebuilt from print newsletters. Every picture in them is a placeholder, so Check before sending lists each one you still have to swap for your own."),
         ("arrow.up.and.down.text.horizontal", "Text spacing",
          "Highlight any words and the Selected text panel has Line spacing and Space below — they change the whole paragraph your highlight is in. Line spacing opens up the lines inside a paragraph; Space below moves that paragraph away from the next one. The same two settings are in the Content tab for a whole block, as Line spacing and Paragraph gap."),
         ("questionmark.circle", "Setup Guide",

@@ -1055,6 +1055,16 @@ body.eb-dragging-body * {
 
 .eb-el-text p p { margin: 0; }
 
+/* Those three are only defaults for a block that has never been styled.
+   Once a block carries an eb-style wrapper, what it says wins — otherwise
+   a paragraph would keep the canvas's grey no matter what colour the person
+   picked, while the exported email used their colour. */
+.eb-el-text .eb-style p {
+  color: inherit;
+  font-size: inherit;
+  line-height: inherit;
+}
+
 /* Image element */
 .eb-el-image {
   padding: 0;

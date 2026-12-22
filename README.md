@@ -16,6 +16,19 @@ That warning appears because the app isn't signed with a paid Apple Developer ce
 
 Requires macOS 13 (Ventura) or later. Universal — runs on Apple Silicon and Intel.
 
+## Starter designs
+
+Templates opens with four finished layouts, rebuilt from print newsletters:
+
+| | |
+|---|---|
+| **Corporate Bold** | Two-tone masthead, sidebar card of short items, big lead story |
+| **Charity Press** | Newspaper masthead, rules, panoramic lead photo, contact footer |
+| **Modern Agency** | Oversized serif wordmark, tan and brown panels, stat blocks, event details |
+| **Editorial Soft** | Ivory and gold, serif display type, centred feature and two call-to-action columns |
+
+Every picture in them is a placeholder. The pre-send check treats placeholders as errors, so **Check** lists each one you still have to swap for your own.
+
 ## First run
 
 A setup guide opens by itself and takes about two minutes:

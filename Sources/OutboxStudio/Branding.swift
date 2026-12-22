@@ -14,9 +14,15 @@ enum Branding {
     /// No image hosting until the person connects their own account.
     static let defaultHostingJSON: String? = nil
 
-    /// No ready-made emails; people build their own and keep them with
+    /// Starter emails in the Templates menu, rebuilt from print newsletter
+    /// designs. They live in Resources/presets.js; people add their own with
     /// "Save Current as Template…".
-    static let builtInTemplates: [(id: String, title: String)] = []
+    static let builtInTemplates: [(id: String, title: String)] = [
+        ("corporate-bold", "Corporate Bold"),
+        ("charity-press", "Charity Press"),
+        ("modern-agency", "Modern Agency"),
+        ("editorial-soft", "Editorial Soft"),
+    ]
 
     /// The setup guide runs the first time the app opens.
     static let runsSetupOnFirstLaunch = true
