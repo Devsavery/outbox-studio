@@ -21,8 +21,15 @@ struct SettingsSheet: View {
     @State private var testState = TestState.idle
     @State private var testMessage = ""
     @State private var savedNote = ""
+    @State private var showSteps = false
 
     private enum TestState { case idle, running, ok, failed }
+
+    /// Already has an account filled in, so the walkthrough can be folded away.
+    private var connected: Bool {
+        let c = store.hostingSettings
+        return !c.cloudName.isEmpty && !c.uploadPreset.isEmpty
+    }
 
     private var hostingFilledIn: Bool {
         !cloudName.trimmingCharacters(in: .whitespaces).isEmpty
@@ -84,6 +91,19 @@ struct SettingsSheet: View {
                 .font(.caption).foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
 
+            // The same four steps the first-run guide gives, from the same
+            // source — someone who skipped that guide, or who is setting up a
+            // second Mac, should not have to go hunting for them.
+            if !connected {
+                CloudinarySetupSteps(compact: true)
+                    .padding(.vertical, 2)
+            } else {
+                DisclosureGroup("How this was set up", isExpanded: $showSteps) {
+                    CloudinarySetupSteps(compact: true).padding(.top, 6)
+                }
+                .font(.caption)
+            }
+
             Grid(alignment: .leading, horizontalSpacing: 10, verticalSpacing: 7) {
                 GridRow {
                     Text("Cloud name").font(.caption).gridColumnAlignment(.trailing)
@@ -122,8 +142,6 @@ struct SettingsSheet: View {
                 .font(.caption2).foregroundStyle(.tertiary)
                 .fixedSize(horizontal: false, vertical: true)
 
-            Link("Open Cloudinary settings", destination: URL(string: "https://console.cloudinary.com/settings/upload")!)
-                .font(.caption)
         }
     }
 

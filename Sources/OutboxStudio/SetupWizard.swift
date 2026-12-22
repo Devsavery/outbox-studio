@@ -305,12 +305,7 @@ struct SetupSheet: View {
             Text("Pictures in an email can't live on your Mac — they have to sit on the web, or they show up as broken boxes for everyone you send to. This app uploads them to Cloudinary, which is free for the amount a newsletter uses.")
                 .fixedSize(horizontal: false, vertical: true)
 
-            VStack(alignment: .leading, spacing: 8) {
-                step("1.", "Make a free Cloudinary account.", button: "Open Cloudinary", url: Branding.cloudinarySignUpURL)
-                step("2.", "Your cloud name is on the dashboard, right at the top. Type it below.")
-                step("3.", "In Settings ▸ Upload ▸ Upload presets, add a preset and set Signing Mode to Unsigned. Give it any name you like.", button: "Open Upload settings", url: Branding.cloudinarySettingsURL)
-                step("4.", "Type that preset's name below and test it.")
-            }
+            CloudinarySetupSteps()
 
             Grid(alignment: .leading, horizontalSpacing: 10, verticalSpacing: 8) {
                 GridRow {
@@ -345,7 +340,7 @@ struct SetupSheet: View {
                 }
             }
 
-            Text("You can skip this and set it up later in the Settings tab — everything else works without it, but Upload image and the Media Library won't.")
+            Text("You can skip this and set it up later in Settings (⌘,) — everything else works without it, but Upload image and the Media Library won't.")
                 .foregroundStyle(.secondary)
                 .font(.callout)
                 .fixedSize(horizontal: false, vertical: true)

@@ -55,6 +55,8 @@ hosting (with a test-upload button), your shared folder, and how exports are wri
 - **Media library** — upload once to your own Cloudinary account, reuse anywhere, organised in folders.
 - **Pre-send check** — flags placeholder images, missing alt text, empty or broken links, leftover starter text and dates that have already passed.
 - **Saved rows and templates** — keep a section or a whole email to start from next time, shared through your folder if you use one.
+- **Several blocks at once** — ⌘-click adds a block to the selection, ⇧-click takes the run in between, ⌥⌘A takes a whole column; then style, move, duplicate or delete them together, or drag the whole set by any one of its grips.
+- **Swap the sides of a row** — a row split into columns has a swap button that mirrors it, so picture-left / words-right becomes words-left / picture-right. Each column's width travels with what is inside it.
 - **Templates window** (⇧⌘T) — the ready-made designs on one tab and your own on the other, each with a preview you can read before you commit to it, plus search.
 - **Style guides** — every template carries the colours, type sizes and width it actually uses, read from the template itself rather than written by hand, so it can't drift. Your own templates get one when you save them.
 - **Sending platform presets** — pick who you send through (Mailchimp, Constant Contact, Klaviyo, HubSpot, Brevo, or a church/school mail system) and the content width, size limits and pre-send checks follow it.

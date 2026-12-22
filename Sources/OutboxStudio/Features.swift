@@ -320,6 +320,12 @@ enum WhatsNew {
 
     /// Shown once after each update of the shareable build.
     static let genericItems: [(icon: String, title: String, detail: String)] = [
+        ("arrow.left.arrow.right", "Swap the sides of a row",
+         "A row split into columns now has a swap button in Columns Structure, under the width strip. It mirrors the row — picture-left / words-right becomes words-left / picture-right — without rebuilding it. Each column's width travels with what is inside it, so a 70/30 row flips to 30/70 and the picture keeps the space it had."),
+        ("square.on.square.dashed", "Several blocks at once",
+         "⌘-click adds a block to the selection or takes it out again, ⇧-click takes the whole run in between, and ⌥⌘A takes every block in that column. With more than one picked, the Content tab swaps to controls that apply to all of them — font, size, colour, alignment, line spacing — and dragging any one of them by its grip carries the whole set. The buttons at the top of the panel move, copy and delete them together."),
+        ("arrow.uturn.backward", "Undo keeps your place",
+         "Undo used to scroll you back to the top of the email, because it rebuilds the page and the scroll position collapsed while it was empty. It now stays where you were and keeps the block you were working on selected."),
         ("hand.point.up.left", "A practice run, and click-to-add",
          "Help → Practice Run walks you through the three things the app is built on — add a row, put a text block in it, type in it — pointing at the real controls while you do them for yourself. The first-run guide offers it too. And the blocks on the left can now just be clicked as well as dragged; a click adds the block at the end."),
         ("gearshape", "A Settings window",

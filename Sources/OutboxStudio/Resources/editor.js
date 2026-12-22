@@ -1941,6 +1941,24 @@
   // Change one column's width and take/give the difference from its
   // neighbor (next, or previous if it's the last one), so the row always
   // adds up to 12 — the way a real column-structure editor behaves.
+
+  /// Reverse a row's columns, keeping each column's width with its own
+  /// contents. The column selected in the panel follows its column across,
+  /// so the panel is still pointed at the same material afterwards.
+  function flipRowColumns(row) {
+    var wrap = row.querySelector(".eb-row-columns");
+    if (!wrap) return;
+    var cols = rowColumns(row);
+    if (cols.length < 2) return;
+    var wasAt = selectedColumnIndex;
+    cols.slice().reverse().forEach(function (c) { wrap.appendChild(c); });
+    selectedColumnIndex = cols.length - 1 - wasAt;
+    if (selectedColumnIndex < 0 || selectedColumnIndex >= cols.length) selectedColumnIndex = 0;
+    applyRowStyles(row);
+    commitHistory();
+    renderRowsPanel();
+  }
+
   function setColumnWidth(row, col, newWidth) {
     var cols = rowColumns(row);
     var idx = cols.indexOf(col);
@@ -2336,6 +2354,23 @@
     // this only fires for clicks they didn't already handle.
     el.addEventListener("click", function (e) {
       e.stopPropagation();
+      // ⌘-click adds or removes one; Shift-click takes the run between.
+      //
+      // ⌘-click always means picking blocks: it is not a text gesture on a
+      // Mac, so there is nothing to clash with. Shift-click is, though —
+      // inside the block you are already typing in it extends the text
+      // selection, so there it is left alone. Clicking a block puts the
+      // caret in its text, so refusing both modifiers whenever the caret
+      // was anywhere would have made ⌘-click unreachable in practice.
+      if (e.metaKey || e.ctrlKey) { multiToggle(el); return; }
+      if (e.shiftKey) {
+        // Inside the block being typed in, this is the browser extending a
+        // text selection. Leave everything exactly as it is — falling
+        // through to a plain select would throw away a set already picked.
+        if (editingInside(el)) return;
+        multiRange(el);
+        return;
+      }
       selectElement(el);
     });
   }
@@ -2551,7 +2586,28 @@
 
   function startPointerDrag(kind, node, e) {
     pointerDrag = { kind: kind, node: node, startX: e.clientX, startY: e.clientY, active: false };
+    // Dragging any one of a picked set carries the whole set. Snapshot it
+    // in canvas order now: that order is what the blocks keep when they
+    // land, so a set dragged somewhere else still reads the same way.
+    pointerDrag.group = (kind === "element" && multiActive() && multiHas(node)) ? multiNodes() : null;
     e.preventDefault();
+  }
+
+  /// Gather a dragged set around the block being dragged, keeping the order
+  /// they had. Everything that was above it goes back above it, and the
+  /// same below, so the set arrives as one contiguous run.
+  function placeGroupAround(anchor, group) {
+    var parent = anchor.parentNode;
+    if (!parent) return;
+    var at = group.indexOf(anchor);
+    if (at === -1) return;
+    var ref = anchor;
+    for (var i = at - 1; i >= 0; i--) { parent.insertBefore(group[i], ref); ref = group[i]; }
+    ref = anchor;
+    for (var j = at + 1; j < group.length; j++) {
+      parent.insertBefore(group[j], ref.nextSibling);
+      ref = group[j];
+    }
   }
 
   // Near the top or bottom edge during a drag the page keeps scrolling,
@@ -2585,6 +2641,7 @@
         var afterEl = getAfterElement(dz, e.clientY, ".eb-element:not(.eb-drag-live)");
         if (afterEl == null) { if (dz.lastElementChild !== node) dz.appendChild(node); }
         else if (afterEl !== node.nextElementSibling) dz.insertBefore(node, afterEl);
+        if (pointerDrag.group) placeGroupAround(node, pointerDrag.group);
       }
     }
   }
@@ -2596,6 +2653,9 @@
       if (Math.abs(e.clientY - pointerDrag.startY) < 4 && Math.abs(e.clientX - pointerDrag.startX) < 4) return;
       pointerDrag.active = true;
       pointerDrag.node.classList.add("eb-drag-live");
+      if (pointerDrag.group) {
+        pointerDrag.group.forEach(function (n) { n.classList.add("eb-drag-live"); });
+      }
       document.body.classList.add("eb-dragging-body");
       // Hold off history commits until the drop.
       if (pointerDrag.kind === "row") currentDraggedRow = pointerDrag.node;
@@ -2613,17 +2673,25 @@
     var wasActive = pointerDrag.active;
     var node = pointerDrag.node;
     var kind = pointerDrag.kind;
+    var group = pointerDrag.group;
     node.classList.remove("eb-drag-live");
+    if (group) group.forEach(function (n) { n.classList.remove("eb-drag-live"); });
     document.body.classList.remove("eb-dragging-body");
     currentDraggedRow = null;
     currentDraggedElement = null;
     pointerDrag = null;
     if (wasActive) {
       Array.prototype.forEach.call(canvas.querySelectorAll(".eb-column"), refreshColumnEmptyHint);
-      if (kind === "row") selectRow(node); else selectElement(node);
+      if (group) { blockSel = group; multiCommit(node); }
+      else if (kind === "row") selectRow(node);
+      else selectElement(node);
       scheduleCommit();
     } else {
-      if (kind === "row") selectRow(node); else selectElement(node);
+      // A click on the grip rather than a drag: leave a set alone, since
+      // collapsing it to one block would undo the picking just done.
+      if (group) { blockSel = group; multiCommit(node); }
+      else if (kind === "row") selectRow(node);
+      else selectElement(node);
     }
   });
 
@@ -2924,6 +2992,7 @@
   }
 
   function clearSelection() {
+    multiReset();
     clearAllSelectionClasses();
     selection = { type: null, row: null, element: null };
     renderInspector();
@@ -2940,6 +3009,7 @@
 
   function selectRow(row) {
     if (!row) return;
+    multiReset();
     if (selection.row !== row) selectedColumnIndex = 0;
     clearAllSelectionClasses();
     row.classList.add("eb-selected");
@@ -2949,6 +3019,7 @@
   }
 
   function selectElement(elEl) {
+    multiReset();
     clearAllSelectionClasses();
     var row = elEl.closest(".eb-row");
     if (row) row.classList.add("eb-selected");
@@ -2957,6 +3028,123 @@
     setActiveTab("content");
     renderInspector();
   }
+
+  // =======================================================================
+  // Picking several blocks at once
+  //
+  // ⌘-click adds a block to the selection or takes it out again; Shift-click
+  // takes everything between the last one picked and the one clicked. With
+  // two or more picked, the Content tab swaps to a panel whose controls
+  // apply to all of them, and dragging any one of them by its grip carries
+  // the whole set.
+  //
+  // `selection` still points at the block picked most recently, so every
+  // piece of code that reads a single selection keeps working; `blockSel`
+  // is the extra state, and is always kept in canvas order so that moving,
+  // duplicating and deleting a set preserve how it reads down the page.
+  // =======================================================================
+
+  // Deliberately not called multiSel: the print layer already has a
+  // variable of that name for picking whole rows in the free layout, and
+  // as both are `var` in this one function scope they would be the same
+  // binding — each feature quietly emptying the other's selection.
+  var blockSel = [];
+
+  /// True when the caret is in this block's text, so the click belongs to
+  /// editing rather than to picking blocks.
+  function editingInside(el) {
+    var a = document.activeElement;
+    if (!a) return false;
+    var ed = a.closest ? a.closest(".eb-editable") : null;
+    return !!(ed && el.contains(ed));
+  }
+
+  /// Drop any blocks that have since been removed from the canvas, e.g. by
+  /// an undo that rebuilt it.
+  function multiLive() {
+    blockSel = blockSel.filter(function (n) { return n && n.isConnected; });
+    return blockSel;
+  }
+
+  function multiActive() { return multiLive().length > 1; }
+  function multiHas(el) { return multiLive().indexOf(el) !== -1; }
+
+  function multiPaint() {
+    Array.prototype.forEach.call(canvas.querySelectorAll(".eb-element.eb-multi"), function (n) {
+      n.classList.remove("eb-multi");
+    });
+    multiLive().forEach(function (n) { n.classList.add("eb-multi"); });
+  }
+
+  /// Forget the set without redrawing the inspector. Called at the top of
+  /// every ordinary selection, so clicking a single block always lands you
+  /// back in the normal single-block panel.
+  function multiReset() {
+    if (!blockSel.length) return;
+    blockSel = [];
+    multiPaint();
+  }
+
+  function inDocOrder(a, b) {
+    var rel = a.compareDocumentPosition(b);
+    if (rel & Node.DOCUMENT_POSITION_FOLLOWING) return -1;
+    if (rel & Node.DOCUMENT_POSITION_PRECEDING) return 1;
+    return 0;
+  }
+
+  /// Settle on a set, then show the panel that matches its size.
+  function multiCommit(lastTouched) {
+    blockSel.sort(inDocOrder);
+    if (!blockSel.length) { multiPaint(); clearSelection(); return; }
+    if (blockSel.length === 1) {
+      var only = blockSel[0];
+      blockSel = [];
+      multiPaint();
+      selectElement(only);
+      return;
+    }
+    clearAllSelectionClasses();
+    var el = lastTouched || blockSel[blockSel.length - 1];
+    selection = { type: "element", row: el.closest(".eb-row"), element: el };
+    multiPaint();
+    setActiveTab("content");
+    renderInspector();
+  }
+
+  /// ⌘-click: add this block, or take it out if it is already in.
+  function multiToggle(el) {
+    if (!el) return;
+    multiLive();
+    // The block that was already selected on its own becomes the first
+    // member, so ⌘-clicking a second block gives you both rather than one.
+    if (!blockSel.length && selection.type === "element" && selection.element &&
+        selection.element.isConnected && selection.element !== el) {
+      blockSel.push(selection.element);
+    }
+    var at = blockSel.indexOf(el);
+    if (at === -1) blockSel.push(el); else blockSel.splice(at, 1);
+    multiCommit(at === -1 ? el : null);
+  }
+
+  /// Shift-click: everything from the block picked last through this one.
+  function multiRange(el) {
+    if (!el) return;
+    multiLive();
+    var anchor = blockSel.length ? blockSel[blockSel.length - 1]
+               : (selection.type === "element" ? selection.element : null);
+    if (!anchor || !anchor.isConnected || anchor === el) { multiToggle(el); return; }
+    var all = Array.prototype.slice.call(canvas.querySelectorAll(".eb-element"));
+    var from = all.indexOf(anchor), to = all.indexOf(el);
+    if (from === -1 || to === -1) { multiToggle(el); return; }
+    if (from > to) { var t = from; from = to; to = t; }
+    for (var i = from; i <= to; i++) {
+      if (blockSel.indexOf(all[i]) === -1) blockSel.push(all[i]);
+    }
+    multiCommit(el);
+  }
+
+  /// Every block in the set, in canvas order.
+  function multiNodes() { return multiLive().slice(); }
 
   // =======================================================================
   // Popover (image URL / link URL editor)
@@ -3844,6 +4032,7 @@
     if (ovrLayer === "print") { renderPrintPanel(); return; }
     inspectorBody.innerHTML = "";
     contentRichBox = null;
+    if (multiActive()) { renderMultiPanel(); return; }
     if (selection.type !== "element") {
       inspectorBody.appendChild(emptyState("Select an element on the canvas to edit its content."));
       return;
@@ -4571,6 +4760,191 @@
     scheduleCommit();
   });
 
+
+  // -----------------------------------------------------------------------
+  // The panel for several blocks at once.
+  //
+  // Only controls that mean the same thing for every block in the set are
+  // offered. Text styling is applied through setBlockStyle, the same call
+  // the single-block panel uses, so a set behaves exactly like editing each
+  // block by hand — just in one go. Blocks with no text (an image, a
+  // divider) are skipped by the text controls rather than being made to
+  // take a value that means nothing to them.
+  //
+  // The controls start empty rather than showing the first block's value:
+  // with a mixed set there is no honest number to show, and pre-filling one
+  // would quietly flatten the others the moment the panel was touched.
+  // -----------------------------------------------------------------------
+  function renderMultiPanel() {
+    var nodes = multiNodes();
+
+    var typeNames = { header: "Heading", text: "Text", image: "Image", cta: "Button", divider: "Divider", social: "Social Icons", spacer: "Spacer" };
+    var counts = {};
+    nodes.forEach(function (n) {
+      var t = n.dataset.elementType;
+      counts[t] = (counts[t] || 0) + 1;
+    });
+
+    inspectorBody.appendChild(panelHeader(nodes.length + " blocks selected", {
+      onMoveUp: function () { multiMove(-1); },
+      onMoveDown: function () { multiMove(1); },
+      onDuplicate: multiDuplicate,
+      onDelete: multiDelete,
+      onClose: clearSelection
+    }));
+
+    var kinds = document.createElement("div");
+    kinds.className = "eb-multi-kinds";
+    kinds.textContent = Object.keys(counts).map(function (t) {
+      return counts[t] + " × " + (typeNames[t] || t);
+    }).join(", ");
+    inspectorBody.appendChild(kinds);
+
+    var withText = nodes.filter(function (n) { return !!n.querySelector(".eb-editable"); });
+
+    if (inMobile()) {
+      var note = section();
+      note.appendChild(sectionTitle("Style"));
+      var m = document.createElement("div");
+      m.className = "eb-multi-kinds";
+      m.textContent = "Switch back to the computer view to style several blocks at once. Phone-only changes are made one block at a time, so that a value meant for one of them cannot be written across the rest by accident.";
+      note.appendChild(m);
+      inspectorBody.appendChild(note);
+      return;
+    }
+
+    if (withText.length) {
+      var s2 = section();
+      s2.appendChild(sectionTitle("Text style — applies to all " + withText.length));
+
+      s2.appendChild(labeledField("Font", fontSelectControl("", "Leave as they are", function (v) {
+        eachText(function (ed) { setBlockStyle(ed, "fontFamily", v ? fontStackFor(v) : ""); });
+        ensureFontsLoaded();
+      })));
+
+      s2.appendChild(colorField("Text color", "", function (v) {
+        eachText(function (ed) { setBlockStyle(ed, "color", isTransparent(v) ? "" : v); });
+      }));
+
+      s2.appendChild(fieldRow("Font size", stepperControl(commonNumber(withText, function (n) {
+        var w = getStyleWrapper(n.querySelector(".eb-editable"), false);
+        return w && w.style.fontSize ? parseInt(w.style.fontSize, 10) : null;
+      }) || 15, 8, 72, 1, function (v) {
+        eachText(function (ed) { setBlockStyle(ed, "fontSize", v + "px"); });
+        renderContentPanel();
+      })));
+
+      s2.appendChild(fieldRow("Align", segmentedControl(ALIGN_OPTIONS, commonText(withText, function (n) {
+        var w = getStyleWrapper(n.querySelector(".eb-editable"), false);
+        return w && w.style.textAlign ? w.style.textAlign : null;
+      }) || "", function (v) {
+        eachText(function (ed) { setBlockStyle(ed, "textAlign", v); });
+        renderContentPanel();
+      })));
+
+      s2.appendChild(fieldRow("Bold", toggleControl(false, "ON", "OFF", function (v) {
+        eachText(function (ed) { setBlockStyle(ed, "fontWeight", v ? "700" : "400"); });
+        renderContentPanel();
+      })));
+
+      s2.appendChild(fieldRow("Line spacing (%)", stepperControl(commonNumber(withText, function (n) {
+        return currentLinePercent(n.querySelector(".eb-editable"));
+      }) || 140, 80, 300, 5, function (v) {
+        eachText(function (ed) { setBlockStyle(ed, "lineHeight", v + "%"); });
+        renderContentPanel();
+      })));
+
+      inspectorBody.appendChild(s2);
+    } else {
+      var none = document.createElement("div");
+      none.className = "eb-multi-kinds";
+      none.textContent = "None of these blocks hold text, so there is nothing to style here. They can still be moved, copied or deleted together with the buttons above.";
+      inspectorBody.appendChild(none);
+    }
+
+    // Hide-on-device is held as data on the block and turned into classes
+    // by applyBlockStyles; setting the class here instead would look right
+    // on screen and then vanish from the exported email.
+    var s3 = section();
+    s3.appendChild(sectionTitle("Visibility"));
+    s3.appendChild(fieldRow("Hide on", segmentedControl(
+      [{ label: "None", value: "none" }, { label: "Desktop", value: "desktop" }, { label: "Mobile", value: "mobile" }],
+      commonText(nodes, function (n) { return n.dataset.hideOn || "none"; }) || "",
+      function (v) {
+        nodes.forEach(function (n) { n.dataset.hideOn = v; applyBlockStyles(n); });
+        commitHistory();
+        renderContentPanel();
+      }
+    )));
+    inspectorBody.appendChild(s3);
+
+    function eachText(fn) {
+      withText.forEach(function (n) {
+        var ed = n.querySelector(".eb-editable");
+        if (ed) fn(ed);
+      });
+      commitHistory();
+    }
+  }
+
+  /// The one value they all share, or null when they differ — so a mixed
+  /// set shows nothing rather than pretending to be uniform.
+  function commonNumber(nodes, read) {
+    var first = null;
+    for (var i = 0; i < nodes.length; i++) {
+      var v = read(nodes[i]);
+      if (v == null) return null;
+      if (first === null) first = v;
+      else if (first !== v) return null;
+    }
+    return first;
+  }
+  function commonText(nodes, read) { return commonNumber(nodes, read); }
+
+  /// Move every block in the set one step, in the direction given. Walking
+  /// from the leading edge keeps them from stepping over one another.
+  function multiMove(dir) {
+    var nodes = multiNodes();
+    if (!nodes.length) return;
+    var order = dir < 0 ? nodes : nodes.slice().reverse();
+    order.forEach(function (n) { moveNode(n, dir); });
+    commitHistory();
+    multiPaint();
+    renderContentPanel();
+  }
+
+  function multiDuplicate() {
+    var nodes = multiNodes();
+    var copies = [];
+    nodes.forEach(function (n) {
+      var data = elementToData(n);
+      var copy = createElementNode(data.type);
+      if (!copy) return;
+      applyElementData(copy, data);
+      n.parentNode.insertBefore(copy, n.nextSibling);
+      copies.push(copy);
+    });
+    commitHistory();
+    // Leave the copies selected, which is what you want when duplicating a
+    // set in order to move it somewhere.
+    blockSel = copies;
+    multiCommit(copies[copies.length - 1]);
+  }
+
+  function multiDelete() {
+    var nodes = multiNodes();
+    var cols = [];
+    nodes.forEach(function (n) {
+      var col = n.closest(".eb-column");
+      if (col && cols.indexOf(col) === -1) cols.push(col);
+      n.remove();
+    });
+    cols.forEach(refreshColumnEmptyHint);
+    commitHistory();
+    blockSel = [];
+    clearSelection();
+  }
+
   function renderRowsPanel() {
     if (ovrLayer === "print") { renderPrintPanel(); return; }
     inspectorBody.innerHTML = "";
@@ -4739,6 +5113,26 @@
     });
     var st = csection(inspectorBody, "Columns Structure", { headerExtra: addNew });
     st.appendChild(columnStrip(row, columns));
+
+    // Mirror the row, so a picture-left / words-right row becomes
+    // words-left / picture-right without rebuilding it. Whole columns are
+    // reversed rather than just their contents, so each column's width
+    // travels with what is inside it — a 70/30 row flips to 30/70 and the
+    // picture keeps the space it had. Moving only the contents would hand
+    // the picture's width to the words.
+    if (columns.length > 1) {
+      var flip = document.createElement("button");
+      flip.type = "button";
+      flip.className = "eb-add-new-link";
+      flip.textContent = columns.length === 2 ? "⇄  Swap the two sides" : "⇄  Reverse the column order";
+      flip.title = columns.length === 2
+        ? "Move everything in the left column to the right, and the right to the left. Each side keeps its own width."
+        : "Reverse the order of the columns. Each keeps its own width and what is inside it.";
+      flip.addEventListener("click", function () {
+        flipRowColumns(row);
+      });
+      st.appendChild(flip);
+    }
 
     var col = columns[selectedColumnIndex];
     if (col) {
@@ -7129,6 +7523,21 @@
 
   function restoreSnapshot(s) {
     var data = JSON.parse(s);
+
+    // Undo and redo rebuild the canvas from scratch: every row is thrown
+    // away and made again. For the moment the canvas is empty it has no
+    // height, so the scroller clamps its position to the top — and nothing
+    // puts it back once the rows return. The result is that undoing an edit
+    // halfway down a long email throws you back to the masthead, every time.
+    // So remember where we were and go back there.
+    var wrap = document.querySelector(".eb-canvas-wrap");
+    var keepScroll = wrap ? wrap.scrollTop : 0;
+
+    // Remember what was selected, by its position rather than by node,
+    // since the node itself is about to be destroyed.
+    var keepSel = selectionPath();
+    multiReset();   // the picked nodes are about to be destroyed
+
     suppressHistory = true;
     try {
       clearCanvasInternal();
@@ -7139,8 +7548,59 @@
     } finally {
       suppressHistory = false;
     }
+
+    if (wrap) {
+      restoreScroll(wrap, keepScroll);
+      // Pictures settle after their bytes arrive, which changes the height
+      // under us; put the position back once more when that has happened.
+      requestAnimationFrame(function () { restoreScroll(wrap, keepScroll); });
+    }
+    applySelectionPath(keepSel);
+
     historyCurrent = s;
     notifyNativeChanged();
+  }
+
+  function restoreScroll(wrap, wanted) {
+    var most = Math.max(0, wrap.scrollHeight - wrap.clientHeight);
+    wrap.scrollTop = Math.min(wanted, most);
+  }
+
+  /// Where the selection is, as a position: which row, which column, which
+  /// element. Survives the rebuild that undo performs, as a node could not.
+  function selectionPath() {
+    // Read `selection` rather than the eb-selected class: selecting an
+    // element marks its row with that class too, so the classes alone
+    // cannot tell "this element" from "this row".
+    if (!selection || !selection.type) return null;
+    var el = selection.type === "element" ? selection.element : null;
+    var row = selection.type === "row" ? selection.row : null;
+    var rows = Array.prototype.slice.call(canvas.querySelectorAll(".eb-row"));
+    if (el) {
+      var elRow = el.closest(".eb-row");
+      var col = el.closest(".eb-column");
+      if (!elRow || !col) return null;
+      var cols = Array.prototype.slice.call(elRow.querySelectorAll(".eb-column"));
+      var siblings = Array.prototype.slice.call(col.querySelectorAll(".eb-element"));
+      return { kind: "element", row: rows.indexOf(elRow), col: cols.indexOf(col), el: siblings.indexOf(el) };
+    }
+    if (row) return { kind: "row", row: rows.indexOf(row) };
+    return null;
+  }
+
+  function applySelectionPath(path) {
+    if (!path) return;
+    var rows = canvas.querySelectorAll(".eb-row");
+    var row = rows[path.row];
+    if (!row) return;
+    if (path.kind === "row") { selectRow(row); return; }
+    var col = row.querySelectorAll(".eb-column")[path.col];
+    if (!col) return;
+    var el = col.querySelectorAll(".eb-element")[path.el];
+    // Gone, because undoing is what removed it. Selecting the row it lived
+    // in keeps the inspector pointed somewhere useful.
+    if (!el) { selectRow(row); return; }
+    selectElement(el);
   }
 
   function undo() {
@@ -7248,15 +7708,30 @@
       return;
     }
     if ((e.key === "Backspace" || e.key === "Delete") && !inText) {
+      if (multiActive()) { e.preventDefault(); multiDelete(); return; }
       if (deleteSelected()) e.preventDefault();
       return;
     }
     if (e.altKey && (e.key === "ArrowUp" || e.key === "ArrowDown") && !inText) {
+      if (multiActive()) { e.preventDefault(); multiMove(e.key === "ArrowUp" ? -1 : 1); return; }
       var node = selection.type === "element" ? selection.element : selection.type === "row" ? selection.row : null;
       if (node) {
         e.preventDefault();
         moveNode(node, e.key === "ArrowUp" ? -1 : 1);
         if (selection.type === "row") selectRow(node); else selectElement(node);
+      }
+    }
+    // ⌥⌘A takes every block in the column of the one selected. Not plain
+    // ⌘A: clicking a block puts the caret in its text, where ⌘A is
+    // WebKit's own select-all-the-words and should stay that way.
+    if (mod && e.altKey && e.key.toLowerCase() === "a") {
+      var from = selection.type === "element" ? selection.element : null;
+      var col = from && from.closest(".eb-column");
+      if (col) {
+        e.preventDefault();
+        if (document.activeElement && document.activeElement.blur) document.activeElement.blur();
+        blockSel = Array.prototype.slice.call(col.querySelectorAll(".eb-element"));
+        multiCommit(from);
       }
     }
   });
@@ -10456,6 +10931,9 @@
       ["⌫", "Delete (in Print view: leave out of print)"],
       ["Right-click", "More actions"],
       ["⌥↑ / ⌥↓", "Move a row or block up / down"],
+      ["⌘-click", "Add or remove a block from the selection"],
+      ["⇧-click", "Select every block in between"],
+      ["⌥⌘A", "Select every block in the same column"],
       ["Esc", "Stop typing, then deselect"],
       ["⌘+  ⌘−  ⌘0", "Zoom in, out, actual size"],
       ["Space + drag", "Pan around the page"],

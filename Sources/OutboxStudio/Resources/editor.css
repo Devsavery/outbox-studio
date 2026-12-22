@@ -2240,3 +2240,52 @@ body.eb-panning-active .eb-canvas-wrap, body.eb-panning-active .eb-canvas-wrap *
   color: #fff;
 }
 .eb-practice-done { width: 340px; }
+
+/* ---------- Several blocks picked at once ---------- */
+
+/* Distinct from the single-selection outline, but drawn only as rings —
+   never as a fill.
+   
+   A tint was the obvious choice and the wrong one: the blocks keep their
+   own backgrounds, so a pale wash over a dark column left white text
+   sitting on near-white and unreadable. Rings sit on top of whatever the
+   block's colour is and change none of it. Two of them, accent outside and
+   a translucent white hairline inside, so the marker stays visible whether
+   the block behind it is dark or light. */
+.eb-element.eb-multi {
+  outline: 2px solid var(--eb-accent);
+  outline-offset: -2px;
+}
+
+.eb-element.eb-multi::after {
+  content: "";
+  position: absolute;
+  inset: 2px;
+  border: 1px solid rgba(255, 255, 255, 0.7);
+  pointer-events: none;
+  z-index: 1;
+}
+
+.eb-element.eb-multi > .eb-element-grip {
+  opacity: 1;
+}
+
+/* The count, pinned to the top of the inspector panel. */
+.eb-multi-count {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 10px;
+  font-size: 12.5px;
+  color: var(--eb-muted);
+}
+
+.eb-multi-count b {
+  color: var(--eb-text);
+}
+
+.eb-multi-kinds {
+  font-size: 12px;
+  color: var(--eb-muted);
+  margin: -4px 0 10px;
+}
