@@ -268,6 +268,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
+        // The Dock icon in the chosen colour. Only matters when it isn't the
+        // one baked into the bundle; setting it to the same thing is cheap
+        // enough not to be worth checking for.
+        WebViewStore.applyAccentToDockIcon(AccentTheme.current)
         if ProcessInfo.processInfo.environment["EB_DUMP_MENU"] != nil {
             DispatchQueue.main.asyncAfter(deadline: .now() + 3) {
                 for top in NSApp.mainMenu?.items ?? [] {

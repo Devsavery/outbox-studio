@@ -200,6 +200,14 @@ struct LaunchPickerSheet: View {
                             Button { store.newProject(); onClose() } label: {
                                 Label("New Blank Email", systemImage: "plus.square")
                             }.buttonStyle(.plain)
+                            // The ready-made designs. They were only reachable
+                            // from the File menu once you were already in an
+                            // email, which is the wrong moment to find them —
+                            // starting from a design is a decision you make
+                            // here, before there is anything to lose.
+                            Button { openTemplates() } label: {
+                                Label("Build from a Template…", systemImage: "rectangle.on.rectangle.angled")
+                            }.buttonStyle(.plain)
                         }
                         if !filtered(teamChoices).isEmpty {
                             Section("Team projects") { ForEach(filtered(teamChoices)) { row($0) } }
@@ -339,6 +347,14 @@ struct LaunchPickerSheet: View {
                 }
             }
         }
+    }
+
+    /// Hands over to the Templates window. One hop, so this sheet is fully
+    /// gone before the next one opens: two sheets at once on a single window
+    /// just loses the second.
+    private func openTemplates() {
+        onClose()
+        DispatchQueue.main.async { store.showTemplateBrowser = true }
     }
 
     private func duplicateSelected() {

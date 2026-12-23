@@ -132,6 +132,12 @@ final class WebViewStore: NSObject, ObservableObject, WKNavigationDelegate, WKSc
         self.launch = launch
         let config = WKWebViewConfiguration()
         config.preferences.setValue(true, forKey: "developerExtrasEnabled")
+        // The accent goes on at document-start, not after the page has
+        // loaded: applying it later means every window opens with a flash
+        // of the default colour before snapping to the chosen one.
+        config.userContentController.addUserScript(
+            WKUserScript(source: AccentTheme.current.applyScript,
+                         injectionTime: .atDocumentStart, forMainFrameOnly: true))
         webView = WKWebView(frame: .zero, configuration: config)
         super.init()
         config.userContentController.add(self, name: "ebChanged")
@@ -1262,6 +1268,32 @@ final class WebViewStore: NSObject, ObservableObject, WKNavigationDelegate, WKSc
     }
 
     /// Keeps the editor's size bar in step with the Export menu's switch.
+    // ---- The accent colour ----------------------------------------------
+
+    /// Remembers the chosen colourway and repaints every open window at
+    /// once, so a second window doesn't sit there in the old colour until
+    /// it happens to be reloaded. New windows pick it up from the
+    /// document-start script in init.
+    static func setAccent(_ theme: AccentTheme) {
+        AccentTheme.current = theme
+        for store in openStores where store.isLoaded {
+            store.webView.evaluateJavaScript(theme.applyScript, completionHandler: nil)
+        }
+        applyAccentToDockIcon(theme)
+    }
+
+    /// The Dock and ⌘-Tab icon, recoloured to match. This only lasts while
+    /// the app is running — the icon in Finder is the one inside the .app
+    /// and nothing here can change that — but it is the icon people
+    /// actually look at all day.
+    static func applyAccentToDockIcon(_ theme: AccentTheme) {
+        guard let url = Bundle.module.url(forResource: "accent-\(theme.id)",
+                                          withExtension: "png",
+                                          subdirectory: "Resources/icons"),
+              let image = NSImage(contentsOf: url) else { return }
+        NSApplication.shared.applicationIconImage = image
+    }
+
     func setExportMinify(_ on: Bool) {
         webView.evaluateJavaScript("window.ebSetExportMinify(\(on));", completionHandler: nil)
     }

@@ -22,6 +22,7 @@ struct SettingsSheet: View {
     @State private var testMessage = ""
     @State private var savedNote = ""
     @State private var showSteps = false
+    @State private var accentID = AccentTheme.current.id
 
     private enum TestState { case idle, running, ok, failed }
 
@@ -51,6 +52,8 @@ struct SettingsSheet: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 22) {
                     you
+                    Divider()
+                    colour
                     Divider()
                     hosting
                     Divider()
@@ -82,6 +85,58 @@ struct SettingsSheet: View {
                 .frame(maxWidth: 280)
             Text("Used to stamp saved versions and templates, and to hold the lock on a shared project while you have it open.")
                 .font(.caption).foregroundStyle(.secondary)
+        }
+    }
+
+    private var colour: some View {
+        section("Colour", "The colour the app itself is drawn in.") {
+            Text("Changes the app's own furniture — buttons, the selection outline, the panels down each side — and the icon in the Dock while the app is open. It does not touch the email you're building: that keeps its own colours, so an email looks the same to everyone who opens it.")
+                .font(.caption).foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+
+            // A grid of swatches rather than a menu: this is a choice about
+            // how something looks, so it should be made by looking.
+            LazyVGrid(columns: Array(repeating: GridItem(.fixed(62), spacing: 10), count: 8),
+                      spacing: 10) {
+                ForEach(AccentTheme.all) { theme in
+                    Button {
+                        accentID = theme.id
+                        WebViewStore.setAccent(theme)
+                    } label: {
+                        VStack(spacing: 5) {
+                            // The ring lives inside a frame that is the same
+                            // size whether or not this one is picked: drawn
+                            // outside the swatch it grew the button, and the
+                            // chosen colour's label jumped as you clicked it.
+                            ZStack {
+                                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                                    .strokeBorder(accentID == theme.id ? Color.primary.opacity(0.45) : .clear,
+                                                  lineWidth: 2)
+                                RoundedRectangle(cornerRadius: 9, style: .continuous)
+                                    .fill(theme.color)
+                                    .frame(width: 44, height: 44)
+                                if accentID == theme.id {
+                                    Image(systemName: "checkmark")
+                                        .font(.system(size: 17, weight: .bold))
+                                        .foregroundStyle(.white)
+                                }
+                            }
+                            .frame(width: 54, height: 54)
+                            Text(theme.name)
+                                .font(.system(size: 9))
+                                .foregroundStyle(.secondary)
+                                .lineLimit(2, reservesSpace: true)
+                                .multilineTextAlignment(.center)
+                        }
+                    }
+                    .buttonStyle(.plain)
+                    .help(theme.name)
+                }
+            }
+            .padding(.top, 2)
+
+            Text("Takes effect straight away, in every window that's open.")
+                .font(.caption2).foregroundStyle(.tertiary)
         }
     }
 

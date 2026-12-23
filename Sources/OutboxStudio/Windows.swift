@@ -63,6 +63,15 @@ enum WindowOpener {
 struct EditorWindowRoot: View {
     @StateObject private var store: WebViewStore
     @Environment(\.openWindow) private var openWindow
+    /// Read here rather than passed down, so that picking a colour in
+    /// Settings repaints this window's own buttons and tabs as well as the
+    /// editor inside it. Without it the sheets would keep the system's blue
+    /// while everything else changed, which looks like a bug.
+    @AppStorage(AccentTheme.defaultsKey) private var accentID = AccentTheme.fallback.id
+
+    private var accent: AccentTheme {
+        AccentTheme.all.first { $0.id == accentID } ?? AccentTheme.fallback
+    }
 
     init(request: WindowRequest) {
         let launch: WebViewStore.Launch
@@ -74,6 +83,7 @@ struct EditorWindowRoot: View {
 
     var body: some View {
         ContentView(webViewStore: store)
+            .tint(accent.color)
             .frame(minWidth: 900, minHeight: 600)
             .focusedSceneObject(store)
             .background(WindowCloseWatcher { store.windowWillClose() })
